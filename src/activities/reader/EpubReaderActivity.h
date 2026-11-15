@@ -8,6 +8,7 @@
 #include <atomic>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "BookmarkEntry.h"
@@ -106,10 +107,21 @@ class EpubReaderActivity final : public ReaderActivity {
   std::vector<EpubReaderMenuActivity::MenuItem> moreItems;
 
   // Footnote support
+  struct ImageHit {
+    int16_t x = 0;
+    int16_t y = 0;
+    int16_t width = 0;
+    int16_t height = 0;
+    std::string imagePath;
+    std::string srcPath;
+  };
   std::vector<FootnoteEntry> currentPageFootnotes;
   std::vector<PageLink> currentPageLinks;
+  std::vector<ImageHit> currentPageImageHits;
   int currentPageLinkMarginLeft = 0;
   int currentPageLinkMarginTop = 0;
+  int currentPageImageMarginLeft = 0;
+  int currentPageImageMarginTop = 0;
   struct SavedPosition {
     int spineIndex;
     int pageNumber;
@@ -204,6 +216,8 @@ class EpubReaderActivity final : public ReaderActivity {
                           ClipSelectionActivity::Mode mode = ClipSelectionActivity::Mode::Clip);
   int clippingAtPoint(const Page& page, int x, int y) const;
   void openClippings();
+  const ImageHit* imageAtPoint(int x, int y) const;
+  void openImageViewer(const ImageHit& hit);
   void applyProgressChange(const ProgressChangeResult& progress);
   bool launchKOReaderSync();
   unsigned long confirmLongPressThreshold() const;

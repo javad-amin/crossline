@@ -32,6 +32,7 @@
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "DictionaryWordSelectActivity.h"
+#include "EpubImageViewerActivity.h"
 #include "EpubReaderBookmarksActivity.h"
 #include "EpubReaderChapterSelectionActivity.h"
 #include "EpubReaderClippingListActivity.h"
@@ -920,15 +921,22 @@ void EpubReaderActivity::loop() {
     }
   }
 
-  // Link taps take priority over the reader-menu and page-turn zones.
-  if (!atEndOfBook && !currentPageLinks.empty() && SETTINGS.touchReaderControls && mappedInput.hasTouch()) {
+  // Link taps take priority over image taps and the reader-menu/page-turn zones.
+  if (!atEndOfBook && SETTINGS.touchReaderControls && mappedInput.hasTouch()) {
     int touchX = 0;
     int touchY = 0;
     if (mappedInput.wasScreenTapped(touchX, touchY)) {
-      const auto* link = EpubReaderUtils::linkAtPoint(currentPageLinks, touchX, touchY, currentPageLinkMarginLeft,
-                                                      currentPageLinkMarginTop);
-      if (link) {
-        navigateToHref(link->href, true);
+      if (!currentPageLinks.empty()) {
+        const auto* link = EpubReaderUtils::linkAtPoint(currentPageLinks, touchX, touchY, currentPageLinkMarginLeft,
+                                                        currentPageLinkMarginTop);
+        if (link) {
+          navigateToHref(link->href, true);
+          haptic_feedback::touchAction();
+          return;
+        }
+      }
+      if (const auto* hit = imageAtPoint(touchX, touchY)) {
+        openImageViewer(*hit);
         haptic_feedback::touchAction();
         return;
       }
@@ -1660,6 +1668,7 @@ bool EpubReaderActivity::skipLoopDelay() {
 
 void EpubReaderActivity::renderBook() {
   currentPageLinks.clear();
+  currentPageImageHits.clear();
   if (!epub) return;
   // A radio start in flight takes ~50 KB while the stack comes up: the page waits for it rather than
   // take the heap beside it (X3: abort() in a page restore at free 22,676 B). About 20 ms, once a visit.
@@ -1973,8 +1982,27 @@ void EpubReaderActivity::renderBook() {
     currentPageVisibleOffset = p->visibleTextOffset;
     currentPageFootnotes = std::move(p->footnotes);
     currentPageLinks = std::move(p->links);
+    currentPageImageHits.clear();
+    currentPageImageHits.reserve(p->elements.size());
+    for (const auto& el : p->elements) {
+      if (!el || el->getTag() != TAG_PageImage) continue;
+      const auto& img = static_cast<const PageImage&>(*el);
+      const auto& block = img.getImageBlock();
+      ImageHit hit;
+      hit.x = img.xPos;
+      hit.y = img.yPos;
+      hit.width = block.getWidth();
+      hit.height = block.getHeight();
+      hit.imagePath = block.getImagePath();
+      hit.srcPath = block.getSrcPath();
+      if (hit.width > 0 && hit.height > 0) {
+        currentPageImageHits.push_back(std::move(hit));
+      }
+    }
     currentPageLinkMarginLeft = orientedMarginLeft;
     currentPageLinkMarginTop = orientedMarginTop;
+    currentPageImageMarginLeft = orientedMarginLeft;
+    currentPageImageMarginTop = orientedMarginTop;
 
     // The overlay and non-tiled grayscale renderer share the renderer's single
     // stored-BW slot. Release the old page snapshot before renderContents()
@@ -3508,4 +3536,43 @@ CrossPointPosition EpubReaderActivity::getCurrentPosition() const {
     localPos.hasParagraphIndex = true;
   }
   return localPos;
+}
+
+const EpubReaderActivity::ImageHit* EpubReaderActivity::imageAtPoint(const int x, const int y) const {
+  if (currentPageImageHits.empty()) return nullptr;
+  // Prefer the smallest/topmost hit if overlapping (unlikely) by checking in reverse draw order.
+  for (auto it = currentPageImageHits.rbegin(); it != currentPageImageHits.rend(); ++it) {
+    const int sx = currentPageImageMarginLeft + it->x;
+    const int sy = currentPageImageMarginTop + it->y;
+    if (x >= sx && x < sx + it->width && y >= sy && y < sy + it->height) {
+      return &(*it);
+    }
+  }
+  return nullptr;
+}
+
+void EpubReaderActivity::openImageViewer(const ImageHit& hit) {
+  if (!epub) return;
+
+  std::string path = hit.imagePath;
+  if (!path.empty() && !hit.srcPath.empty() && !Storage.exists(path.c_str())) {
+    // Ensure the source image is extracted from the EPUB into its cache path (no extra permanent copy).
+    if (!epub->extractItemToFile(hit.srcPath, path)) {
+      LOG_ERR("ERS", "Failed to extract image for viewer: %s", hit.srcPath.c_str());
+    }
+  }
+  if (path.empty() || !Storage.exists(path.c_str())) {
+    LOG_ERR("ERS", "No viewable image file for tapped image");
+    requestUpdate();
+    return;
+  }
+
+  startActivityForResult(std::make_unique<EpubImageViewerActivity>(renderer, mappedInput, path),
+                         [this](const ActivityResult&) {
+                           // Returning from viewer: restore reader orientation/layout as needed and repaint.
+                           if (appliedOrientation != SETTINGS.orientation) {
+                             applyOrientation(SETTINGS.orientation);
+                           }
+                           requestUpdate();
+                         });
 }
