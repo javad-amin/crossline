@@ -16,6 +16,7 @@
 
 #include "CrossPointSettings.h"
 #include "HapticFeedback.h"
+#include "MappedInputManager.h"
 #include "ReaderUtils.h"
 #include "components/HeaderBackTapTarget.h"
 #include "components/UITheme.h"
@@ -593,10 +594,14 @@ void DictionaryDefinitionActivity::loop() {
       result.isCancelled = true;
       setResult(std::move(result));
       finish();
-    } else if (lookup && lookup->depth > 0)
+    } else if (lookup && lookup->depth > 0) {
       navigateDefinition(true);
-    else
+    } else {
+      ActivityResult result;
+      result.isCancelled = true;
+      setResult(std::move(result));
       finish();
+    }
     return;
   }
   if (longPress && SETTINGS.touchReaderControls) {
@@ -610,6 +615,35 @@ void DictionaryDefinitionActivity::loop() {
 
   // Page navigation must keep polling input while the render task refreshes the display.
   auto currentPage = std::atomic_ref(content.currentPage);
+  const auto swipe = mappedInput.wasSwipe();
+  if (swipe == MappedInputManager::SwipeDir::Left || swipe == MappedInputManager::SwipeDir::Up) {
+    if (currentPage + 1 < totalPages) {
+      haptic_feedback::touchAction();
+      currentPage++;
+      content.selection.valid = false;
+      requestUpdate();
+    }
+    return;
+  }
+  if (swipe == MappedInputManager::SwipeDir::Right || swipe == MappedInputManager::SwipeDir::Down) {
+    if (currentPage > 0) {
+      haptic_feedback::touchAction();
+      currentPage--;
+      content.selection.valid = false;
+      requestUpdate();
+      return;
+    }
+    if (lookup && lookup->depth > 0) {
+      navigateDefinition(true);
+    } else {
+      ActivityResult result;
+      result.isCancelled = true;
+      setResult(std::move(result));
+      finish();
+    }
+    return;
+  }
+
   // Same tap zones as the reader page turns: left third = previous page,
   // the rest = next. Back is the usual left-edge swipe.
   int tx = 0;
