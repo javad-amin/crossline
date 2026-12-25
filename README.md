@@ -1,19 +1,70 @@
 # Crossline
 
-Crossline is a personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader), rebased on CrossPoint 2.x and adapted for Crossline features. Everything below the Crossline section is the upstream CrossPoint README content.
+Crossline is a personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader), based on CrossPoint 2.1.0. It keeps CrossPoint's features, except where noted below, and adds the ones in this section. The rest of this README is CrossPoint's own.
 
-## What Crossline adds (on CrossPoint 2.x)
+> **Installing and updating**: the installer and release links further down give you CrossPoint, not Crossline. The update check on the device also looks at CrossPoint releases, so installing an update from there replaces Crossline. To get Crossline, [build and flash it from this repository](#building-crossline).
 
-- **Title List home theme enhancements**: Title List shows recent books by title/author with saved reading progress; the latest book is highlighted. Title-list rows keep consistent sizing and support optional faded Home Background from the last sleep image.
-- **Home Books / Random Home Book / Home Background settings**: show 1–10 recent books, optionally replace the top Title List row with a random library book (uses existing library index), and optionally show a faded copy of the last sleep image behind the Title List.
-- **Faster Library browsing**: Recent shows only opened books by default, a New tab lists the last 30 added books, and an A-Z button in the Title and Author tabs narrows the list with large letter keys.
-- **Title List book actions (pin/hide/chapter)**: long-press a title-list book (touch long-press or Confirm hold on buttons) to pin/unpin it, hide it from Home without deleting the file, or open an EPUB/XTC chapter selector and start reading at the selected chapter. Pinned books are persisted and kept visible in Home; Home can open the latest read book quickly.
-- **Bookmark shortcuts while reading EPUBs**: long-press button behavior can be set to Bookmark Navigation (left long-press toggles bookmark, right long-press jumps to the latest bookmark). “Jump to latest bookmark” is also available from the reader menu/More actions (2.x UI adaptation), in addition to existing bookmark actions.
-- **Hidden Games screen with Sudoku**: swipe from Home to open Games and play Sudoku (multiple difficulties, touch/button controls, saved progress, completion prompt). Developer difficulty remains available for development but hidden from the normal UI.
-- **Transparent sleep improvements**: transparent sleep falls back to the custom sleep image when no transparent overlay image is available, and transparent sleep can overlay the last read book page (including when sleeping from Home/other screens) using a saved last-page snapshot.
-- **Home and Sleep in control center**: quick actions for Home and Sleep are available in the 2.x control/frontlight panel.
-- **Smoother reading**: queued EPUB page turns during rendering for rapid inputs (adapted to 2.x reader flow) and UC8279 image-refresh behavior improvements for smoother image pages.
-- **Crossline settings/per-book behavior preserved where applicable**: Crossline-specific settings and existing 2.x per-book reader settings behavior are retained/adapted alongside the above features.
+## What Crossline adds
+
+### Home
+
+- **Title List theme**: a list of recent books with title, author and reading progress. It is the default theme, and needs a device with PSRAM.
+- **Book options**: hold a book in the Title List to pin it (up to 10 books), hide it from Home without deleting the file, or open it at a chapter (EPUB and XTC).
+- **Title List settings**: show 1 to 10 books (**Home Books**), swap one row for a random book from the library (**Random Home Book**), or show a faded copy of the last sleep image behind the list (**Home Background**).
+- **Shortcuts**: Home and Sleep buttons in the control center, and Home as an option for the power button.
+
+### Library
+
+- **Recent** shows only the books you opened. Turn off **Hide New Files in Recent** to list the rest below them.
+- **New** tab with the last 30 books added.
+- **A-Z button** in the Title and Author tabs: narrow the list with large letter keys, including Arabic letters.
+- Titles sort without a leading "The", so "The Hobbit" is under H.
+
+### Reading
+
+- **Text settings per book**: font, size, spacing, margins and the other text settings are saved for each book. This does not apply to XTC books.
+- **Image viewer**: tap an image in an EPUB to open it, zoom, and drag to move around.
+- **Notes on clippings**: tap a highlight to read it, add a note, go to the passage, or delete it.
+- **Bookmark shortcuts**: set the long-press action to **Bookmark Navigation** to toggle a bookmark with previous page and jump to the latest one with next page. **Latest bookmark** is also in the reader menu.
+- **Dictionary**: swipe to change page in a definition or to go back.
+- **More font sizes**: 6 to 24 pt for TTF and OTF fonts.
+- **Image pages** on UC8279 screens, except the X3, no longer force a full refresh on the next page.
+
+### Apps and games
+
+Open them from the Home menu, or swipe left on Home.
+
+- **Notes**: notes and checklists, saved as `.md` files in `/.crosspoint/notes`.
+- **Clippings**: the clippings from all your books in one place.
+- **Calculator**
+- **Sudoku** and **Minesweeper**, each with four difficulty levels, and **Connect Four** for two players. Games are saved so you can continue later.
+
+### Keyboard and languages
+
+- **Swedish and Persian keyboards**. Turn them on under Settings, System, Keyboard Layouts.
+- **Enter key** for new lines in notes.
+- Persian and Arabic lines are aligned to the right in Notes and Clippings.
+
+### Sleep screen
+
+- The **Transparent** modes draw over the last page you read, also when the device goes to sleep from Home. This needs a device with PSRAM.
+- If there is no transparent image, the custom sleep image is used.
+
+### Different from CrossPoint
+
+- Clippings are not exported to `My Clippings.txt`.
+
+## Building Crossline
+
+Install the [prerequisites](#prerequisites), then:
+
+```bash
+git clone --recursive https://github.com/javad-amin/crossline
+cd crossline
+pio run -e x4pro-gh_release -t upload
+```
+
+Replace `x4pro-gh_release` with the environment for your device from `platformio.ini`.
 
 # CrossPoint Reader
 
