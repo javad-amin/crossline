@@ -17,6 +17,7 @@
 
 #include "CrossPointSettings.h"
 #include "HapticFeedback.h"
+#include "MappedInputManager.h"
 #include "ReaderUtils.h"
 #include "components/HeaderBackTapTarget.h"
 #include "components/UITheme.h"
@@ -616,10 +617,13 @@ void DictionaryDefinitionActivity::loop() {
       result.isCancelled = true;
       setResult(std::move(result));
       finish();
-    } else if (lookup && lookup->depth > 0)
+    } else if (lookup && lookup->depth > 0) {
       navigateDefinition(true);
-    else
+    } else {
+      // Normal close: no lookup chain, or root definition with a short Back.
+      // Long-hold chain exit is handled above and reports isCancelled=true.
       finish();
+    }
     return;
   }
   if (longPress && SETTINGS.touchReaderControls) {
@@ -633,6 +637,35 @@ void DictionaryDefinitionActivity::loop() {
 
   // Page navigation must keep polling input while the render task refreshes the display.
   auto currentPage = std::atomic_ref(content.currentPage);
+  const auto swipe = mappedInput.wasSwipe();
+  if (swipe == MappedInputManager::SwipeDir::Left || swipe == MappedInputManager::SwipeDir::Up) {
+    if (currentPage + 1 < totalPages) {
+      haptic_feedback::touchAction();
+      currentPage++;
+      content.selection.valid = false;
+      requestUpdate();
+    }
+    return;
+  }
+  if (swipe == MappedInputManager::SwipeDir::Right || swipe == MappedInputManager::SwipeDir::Down) {
+    if (currentPage > 0) {
+      haptic_feedback::touchAction();
+      currentPage--;
+      content.selection.valid = false;
+      requestUpdate();
+      return;
+    }
+    if (lookup && lookup->depth > 0) {
+      navigateDefinition(true);
+    } else {
+      ActivityResult result;
+      result.isCancelled = true;
+      setResult(std::move(result));
+      finish();
+    }
+    return;
+  }
+
   // Definitions have no reader menu, so center taps remain page turns.
   const auto touch = ReaderUtils::detectTouchPageTurn(renderer, mappedInput, false, /*reserveReaderMenuTap=*/false);
   if (touch.prev || touch.next) {

@@ -6,17 +6,18 @@
 
 #include <atomic>
 #include <cassert>
-#include <memory>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "GfxRenderer.h"
 #include "MappedInputManager.h"
+#include "activities/ActivityResult.h"
 #include "settings/SettingsSection.h"
 #include "util/ScreenshotInfo.h"
 
-class Activity;    // forward declaration
+class Activity;  // forward declaration
 struct ChapterResult;
 class RenderLock;  // forward declaration
 
@@ -111,6 +112,7 @@ class ActivityManager {
   void goToReader(std::string path, bool allowFastInitialRefresh = false);
   void goToReaderAtChapter(std::string path, ChapterResult chapter);
   void goToReaderAtPage(std::string path, uint32_t page);
+  void goToReaderAtProgress(std::string path, ProgressChangeResult progress);
   void goToSleep(bool fromTimeout = false);
   void goToBoot();
   void goToFullScreenMessage(std::string message, EpdFontFamily::Style style = EpdFontFamily::REGULAR);

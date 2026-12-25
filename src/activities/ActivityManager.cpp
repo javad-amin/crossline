@@ -16,6 +16,7 @@
 #include "HapticFeedback.h"
 #include "OpdsServerStore.h"
 #include "SdCardFontSystem.h"
+#include "activities/games/GamesActivity.h"
 #include "boot_sleep/BootActivity.h"
 #include "boot_sleep/SleepActivity.h"
 #include "browser/OpdsBookBrowserActivity.h"
@@ -28,7 +29,6 @@
 #include "network/CrossPointWebServerActivity.h"
 #include "network/UsbDriveActivity.h"
 #include "plugins/PluginCatalogActivity.h"
-#include "activities/games/GamesActivity.h"
 #include "reader/ReaderActivity.h"
 #include "reader/RemoteTurnGate.h"
 #include "settings/OpdsServerListActivity.h"
@@ -339,9 +339,7 @@ void ActivityManager::goToPlugins() {
   replaceActivity(std::make_unique<PluginCatalogActivity>(renderer, mappedInput, /*rootMode=*/true));
 }
 
-void ActivityManager::goToGames() {
-  replaceActivity(std::make_unique<GamesActivity>(renderer, mappedInput));
-}
+void ActivityManager::goToGames() { replaceActivity(std::make_unique<GamesActivity>(renderer, mappedInput)); }
 
 void ActivityManager::goToReader(std::string path, const bool allowFastInitialRefresh) {
   if (path.empty()) {
@@ -390,6 +388,22 @@ void ActivityManager::goToReaderAtPage(std::string path, const uint32_t page) {
     return;
   }
   auto activity = ReaderActivity::create(renderer, mappedInput, std::move(path), false, std::nullopt, page);
+  if (activity) {
+    replaceActivity(std::move(activity));
+  }
+}
+
+void ActivityManager::goToReaderAtProgress(std::string path, ProgressChangeResult progress) {
+  if (path.empty()) {
+    goToFileBrowser("/");
+    return;
+  }
+  if (FsHelpers::hasImageExtension(path)) {
+    goToReader(std::move(path), false);
+    return;
+  }
+  auto activity = ReaderActivity::create(renderer, mappedInput, std::move(path), false, std::nullopt, std::nullopt,
+                                         std::move(progress));
   if (activity) {
     replaceActivity(std::move(activity));
   }
