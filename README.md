@@ -1,18 +1,18 @@
 # Crossline
 
-Crossline is a personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader), built on the 1.6.5 stable release and tuned for the Xteink X4 Pro. Everything below the Crossline section is the original CrossPoint README.
+Crossline is a personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader), rebased on CrossPoint 2.x and adapted for Crossline features. Everything below the Crossline section is the upstream CrossPoint README content.
 
-## What Crossline adds to CrossPoint
+## What Crossline adds (on CrossPoint 2.x)
 
-- **Title List home theme**: recent books shown by title and author only, without covers, as a list styled like the settings rows. The latest book sits at the bottom, is bold and outlined.
-  It is the default theme on first flash for PSRAM devices (X4 Pro, X4 Classic, Sticky).
-- **Home Books setting**: show 1, 2, 4, 6 or 10 recent books (default 10). Rows keep the 10-book size, so fewer books leave the top of the screen free.
-- **Home Background setting**: optionally shows a faded copy of the last sleep image behind the Title List, with the titles in white boxes. Works with both the Custom and Transparent sleep screens.
-- **Power button to Home**: a short power-button press can be mapped to go to Home (Settings → Controls → Short Power Button).
-- **Transparent sleep uses the Custom image**: when there is no `/sleep-overlay` image, the Transparent sleep screen falls back to `/sleep.bmp` or the `/sleep` folder, so one image works for both modes.
-- **Transparent sleep always shows the last book page**: the image is overlaid on the last page you read, even when sleeping from Home, a menu or the control center.
-- **Home and Sleep in the control center**: the pull-down panel has Home and Sleep tiles.
-- **Per-book text settings**: font, size, line spacing, margins and other text settings changed while reading are saved for that book only and restored when you reopen it. Device-wide defaults stay untouched.
+- **Title List home theme enhancements**: Title List shows recent books by title/author with saved reading progress; the latest book is highlighted. Title-list rows keep consistent sizing and support optional faded Home Background from the last sleep image.
+- **Home Books / Random Home Book / Home Background settings**: show 1–10 recent books, optionally replace the top Title List row with a random library book (uses existing library index), and optionally show a faded copy of the last sleep image behind the Title List.
+- **Title List book actions (pin/hide/chapter)**: long-press a title-list book (touch long-press or Confirm hold on buttons) to pin/unpin it, hide it from Home without deleting the file, or open an EPUB/XTC chapter selector and start reading at the selected chapter. Pinned books are persisted and kept visible in Home; Home can open the latest read book quickly.
+- **Bookmark shortcuts while reading EPUBs**: long-press button behavior can be set to Bookmark Navigation (left long-press toggles bookmark, right long-press jumps to the latest bookmark). “Jump to latest bookmark” is also available from the reader menu/More actions (2.x UI adaptation), in addition to existing bookmark actions.
+- **Hidden Games screen with Sudoku**: swipe from Home to open Games and play Sudoku (multiple difficulties, touch/button controls, saved progress, completion prompt). Developer difficulty remains available for development but hidden from the normal UI.
+- **Transparent sleep improvements**: transparent sleep falls back to the custom sleep image when no transparent overlay image is available, and transparent sleep can overlay the last read book page (including when sleeping from Home/other screens) using a saved last-page snapshot.
+- **Home and Sleep in control center**: quick actions for Home and Sleep are available in the 2.x control/frontlight panel.
+- **Smoother reading**: queued EPUB page turns during rendering for rapid inputs (adapted to 2.x reader flow) and UC8279 image-refresh behavior improvements for smoother image pages.
+- **Crossline settings/per-book behavior preserved where applicable**: Crossline-specific settings and existing 2.x per-book reader settings behavior are retained/adapted alongside the above features.
 
 # CrossPoint Reader
 
@@ -21,8 +21,10 @@ Crossline is a personal fork of [CrossPoint Reader](https://github.com/crosspoin
 CrossPoint is open-source e-reader firmware - community-built, fully hackable, free forever. It's maintained by a growing community of developers and readers who believe your device should do what you want - not what a manufacturer decided for you.
 
 ### Now running on:
+
 - **ESP32C3-based** Xteink X4 and X3.
-- **ESP32S3-based** Xteink X4Pro and X4Classic, Seeed reTerminal Sticky, M5PaperMono
+- **ESP32S3-based** Xteink X4Pro and X4Classic, Seeed reTerminal Sticky, M5PaperMono, Metalio E-Ink 4, EEGOREAD A4, Boox Picco and the Waveshare ESP32-S3-ePaper-3.97 dev board.
+- **ESP32C61-based** OnePage Reader
 
 Check [our Devices page](https://crosspointreader.com/devices) for the full list.
 
@@ -38,11 +40,17 @@ Check [our Devices page](https://crosspointreader.com/devices) for the full list
 
 - **Touch reading**: follow EPUB links and look up words in the dictionary on touch-enabled devices.
 
+- **Highlights and clippings**: highlight text in EPUBs and save excerpts as clippings. Use the reader menu on button devices, or hold a word and drag the selection handles on touch devices. Look up selected words or phrases in the dictionary. Enable Sync Clippings to sync saved excerpts through a compatible CrossPoint Sync server. See [Clippings and Highlights](USER_GUIDE.md#53-clippings-and-highlights).
+
 - **Screenshots.**
 
 - **Custom fonts**: install your favorite fonts on the SD card.
 
 - **Tilt page turn (X3 and Sticky)**.
+
+- **Bluetooth page turners**: pair a remote under Settings → Connectivity → Bluetooth Page Turner. Map short and long presses to page turns, chapter navigation, the reader menu, or clipping selection.
+
+- **Display calibration (EEGO A4)**. Open Settings → Display → Calibrate Display. Keep the reader on while it takes three readings. The screen can fade for about 35 seconds. If calibration fails, the reader keeps the previous setting.
 
 - **USB Drive mode (X4Pro)**: access the SD card as USB mass storage.
 
@@ -57,20 +65,18 @@ Check [our Devices page](https://crosspointreader.com/devices) for the full list
   - WebDAV handler
   - AP mode (hotspot) and STA mode (join existing Wi-Fi), both with QR helpers
   - Calibre wireless connect flow
-  - OPDS browser with saved servers (up to 8), search, pagination, and direct download
+  - OPDS browser with saved servers (up to 8), search, pagination, and direct download; hold Back for one second and release in a catalog to return to the main menu
   - OTA update checks and installs from GitHub releases
 
 - **Customization**: night mode, multiple themes (Classic, Lyra, Lyra Extended, RoundedRaff), sleep screen modes including transparent overlays, front/side button remapping, status bar controls, power-button behavior, refresh cadence, and more.
 
 - **Localization**: 34 UI languages and counting, including CJK font fallback and RTL support.
 
+- **SD card plugins**: install plugins for book catalogs, downloads, and tools in the device's web interface. Enable Plugins under Settings → Connectivity to show them on Home. On-device plugins use existing firmware screens and operations. JavaScript runs in a browser on your phone or computer, and its page must stay open while it works. Plugins follow [CrossPoint's reading-focused scope](SCOPE.md#out-of-scope). See the [plugin guide](docs/sd-plugins.md).
+
 ### Coming soon:
 
 - More themes.
-
-- Web plugins.
-
-- Bluetooth pageturner.
 
 - Much more! stay tuned.
 
@@ -263,7 +269,7 @@ cache. This cache directory exists at `.crosspoint` on the SD card. The structur
 
 ```text
 .crosspoint/
-├── epub_<hash>/         # one directory per book, named by content hash
+├── epub_<hash>_<size>_<mtime>/ # one directory per book path and source identity
 │   ├── progress.bin     # reading position (chapter, page, etc.)
 │   ├── cover.bmp        # generated cover image
 │   ├── book.bin         # metadata: title, author, spine, TOC
@@ -278,7 +284,9 @@ cache. This cache directory exists at `.crosspoint` on the SD card. The structur
 └── recent.json          # recent books list
 ```
 
-Removing `/.crosspoint` clears all cached metadata and forces a full regeneration on next open. Book deletes, overwrites, and moves done through the firmware or web UI clear or re-key matching caches; manual SD-card edits may leave stale cache directories behind.
+CrossPoint 2.0.0 stores bookmarks and clippings outside the book cache, so they stay available after an upgrade. The first time CrossPoint uses a book after upgrading, it moves its older `epub_<hash>` cache to the new size-and-date key and keeps the reading position. Chapter layout is rebuilt once. Replacing a book outside CrossPoint selects a new cache when the file size or modification time changes.
+
+To remove old caches, use **Clear Reading Cache** in reader settings. This clears all saved reading positions, but keeps bookmarks and clippings. Do not delete `/.crosspoint` to clear the cache. That folder also holds bookmarks, clippings, and device settings.
 
 For more details on the internal file structures, see the [file formats document](./docs/file-formats.md).
 
@@ -306,7 +314,7 @@ One of the best things about open source is that anyone can take the code in a d
 
 **Note:** Many of these features will make their way into CrossPoint over time. Each project chooses its own priorities and tradeoffs.
 
-Want to build your own device? Be sure to check out the [de-link](https://github.com/iandchasse/de-link) project or [OnePage Reader](https://github.com/MoveCall/onepage-reader).
+Want to build your own device? Be sure to check out the [Silkscreen](https://silkscreenreader.com) project or [OnePage Reader](https://github.com/MoveCall/onepage-reader).
 
 ---
 

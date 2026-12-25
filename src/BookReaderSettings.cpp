@@ -40,6 +40,7 @@ ReaderTextSettings ReaderTextSettings::capture(const CrossPointSettings& s) {
   t.focusReadingEnabled = s.focusReadingEnabled;
   t.hyphenationEnabled = s.hyphenationEnabled;
   t.extraParagraphSpacing = s.extraParagraphSpacing;
+  t.paragraphIndentSpaces = s.paragraphIndentSpaces;
   t.textAntiAliasing = s.textAntiAliasing;
   static_assert(sizeof(t.sdFontFamilyName) == sizeof(s.sdFontFamilyName));
   memcpy(t.sdFontFamilyName, s.sdFontFamilyName, sizeof(t.sdFontFamilyName));
@@ -57,6 +58,7 @@ void ReaderTextSettings::applyTo(CrossPointSettings& s) const {
   s.focusReadingEnabled = focusReadingEnabled;
   s.hyphenationEnabled = hyphenationEnabled;
   s.extraParagraphSpacing = extraParagraphSpacing;
+  s.paragraphIndentSpaces = paragraphIndentSpaces;
   s.textAntiAliasing = textAntiAliasing;
   memcpy(s.sdFontFamilyName, sdFontFamilyName, sizeof(s.sdFontFamilyName));
 }
@@ -66,15 +68,15 @@ bool ReaderTextSettings::operator==(const ReaderTextSettings& o) const {
          characterSpacing == o.characterSpacing && screenMargin == o.screenMargin &&
          paragraphAlignment == o.paragraphAlignment && embeddedStyle == o.embeddedStyle &&
          focusReadingEnabled == o.focusReadingEnabled && hyphenationEnabled == o.hyphenationEnabled &&
-         extraParagraphSpacing == o.extraParagraphSpacing && textAntiAliasing == o.textAntiAliasing &&
-         strcmp(sdFontFamilyName, o.sdFontFamilyName) == 0;
+         extraParagraphSpacing == o.extraParagraphSpacing && paragraphIndentSpaces == o.paragraphIndentSpaces &&
+         textAntiAliasing == o.textAntiAliasing && strcmp(sdFontFamilyName, o.sdFontFamilyName) == 0;
 }
 
 namespace book_reader_settings {
 
 void writeSettingsKeys(const ReaderTextSettings& v, JsonDocument& doc) {
   doc["fontSize"] = v.fontPointSize;
-  doc["lineSpacing"] = v.lineSpacing;
+  doc["lineHeight"] = v.lineSpacing;
   doc["wordSpacing"] = v.wordSpacing;
   doc["characterSpacing"] = v.characterSpacing;
   doc["screenMargin"] = v.screenMargin;
@@ -83,6 +85,7 @@ void writeSettingsKeys(const ReaderTextSettings& v, JsonDocument& doc) {
   doc["focusReadingEnabled"] = v.focusReadingEnabled;
   doc["hyphenationEnabled"] = v.hyphenationEnabled;
   doc["extraParagraphSpacing"] = v.extraParagraphSpacing;
+  doc["paragraphIndentSpaces"] = v.paragraphIndentSpaces;
   doc["textAntiAliasing"] = v.textAntiAliasing;
   if (v.sdFontFamilyName[0] != '\0') {
     doc["sdFontFamilyName"] = v.sdFontFamilyName;
@@ -105,7 +108,7 @@ void enter(const std::string& bookPath) {
   const ReaderTextSettings& g = state.globals;
   ReaderTextSettings book = g;
   book.fontPointSize = readByte(doc, "fontSize", g.fontPointSize, 1, 255);
-  book.lineSpacing = readByte(doc, "lineSpacing", g.lineSpacing, 0, CrossPointSettings::LINE_COMPRESSION_COUNT - 1);
+  book.lineSpacing = readByte(doc, "lineHeight", g.lineSpacing, 0, CrossPointSettings::LINE_COMPRESSION_COUNT - 1);
   book.wordSpacing = readByte(doc, "wordSpacing", g.wordSpacing, CrossPointSettings::WORD_SPACING_MIN,
                               CrossPointSettings::WORD_SPACING_MAX);
   book.characterSpacing =
@@ -118,6 +121,7 @@ void enter(const std::string& bookPath) {
   book.focusReadingEnabled = readByte(doc, "focusReadingEnabled", g.focusReadingEnabled, 0, 1);
   book.hyphenationEnabled = readByte(doc, "hyphenationEnabled", g.hyphenationEnabled, 0, 1);
   book.extraParagraphSpacing = readByte(doc, "extraParagraphSpacing", g.extraParagraphSpacing, 0, 1);
+  book.paragraphIndentSpaces = readByte(doc, "paragraphIndentSpaces", g.paragraphIndentSpaces, 0, 5);
   book.textAntiAliasing = readByte(doc, "textAntiAliasing", g.textAntiAliasing, 0, 1);
   const char* family = doc["sdFontFamilyName"] | "";
   strncpy(book.sdFontFamilyName, family, sizeof(book.sdFontFamilyName) - 1);

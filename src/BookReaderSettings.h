@@ -21,6 +21,7 @@ struct ReaderTextSettings {
   uint8_t focusReadingEnabled = 0;
   uint8_t hyphenationEnabled = 0;
   uint8_t extraParagraphSpacing = 0;
+  uint8_t paragraphIndentSpaces = 0;
   uint8_t textAntiAliasing = 0;
   char sdFontFamilyName[32] = "";
 

@@ -4,8 +4,8 @@ add_executable(BookmarkJumpTest
 
 target_include_directories(BookmarkJumpTest PRIVATE
   ${REPO_ROOT}/src
-  ${REPO_ROOT}/src/activities
   ${REPO_ROOT}/src/activities/reader
+  ${REPO_ROOT}/src/activities
 )
 
 target_link_libraries(BookmarkJumpTest PRIVATE

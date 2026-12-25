@@ -6,11 +6,10 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <cstring>
 #include <utility>
 
-#include "MappedInputManager.h"
 #include "HomeBackground.h"
+#include "MappedInputManager.h"
 #include "UITheme.h"
 #include "fontIds.h"
 #include "icons/blocks.h"
@@ -32,6 +31,9 @@ constexpr int16_t TITLE_ROW_SIDE_INSET = 6;
 constexpr int TITLE_ROW_TEXT_PADDING = 14;
 constexpr int TITLE_ROW_VPADDING = 2;
 constexpr int TITLE_LIST_FONT_ID = UI_10_FONT_ID;
+// The slot height from the last Home visit, so the first draw of the next one
+// already has the cover paths instead of drawing twice.
+int rememberedThumbHeight = 0;
 }  // namespace
 
 CoverGridHomeUi::CoverGridHomeUi(GfxRenderer& renderer, const bool titlesOnly)
@@ -41,17 +43,27 @@ CoverGridHomeUi::CoverGridHomeUi(GfxRenderer& renderer, const bool titlesOnly)
       titlesOnly(titlesOnly),
       titleSlots(std::clamp(SETTINGS.getHomeTitleListBookCount(), 1, MAX_TITLE_BOOKS)) {}
 
-void CoverGridHomeUi::begin(const std::vector<RecentBook>& recent, bool opds, bool continuing) {
+void CoverGridHomeUi::begin(const std::vector<RecentBook>& recent, const SlotTab slot, bool continuing) {
   books = &recent;
-  hasOpds = opds;
+  slotTab = slot;
   hasContinueReading = continuing;
-  if (!recent.empty() && !titlesOnly) coverCache.begin();
-  if (titlesOnly) background = home_background::load(renderer);
+  if (titlesOnly) {
+    titleSlots = std::clamp(SETTINGS.getHomeTitleListBookCount(), 1, MAX_TITLE_BOOKS);
+    background = home_background::load(renderer);
+  } else if (!recent.empty()) {
+    coverCache.begin();
+  }
   resetUi();
   app.on(SELECT, &CoverGridHomeUi::onAction, this);
   app.setScreen(&CoverGridHomeUi::screenFn, this);
+  thumbHeight = rememberedThumbHeight;
   refreshCoverPaths();
-  progress = hasContinueReading && !books->empty() ? loadBookProgress(books->front().path) : -1;
+  const auto latest = std::find_if(books->begin(), books->end(), [](const RecentBook& book) { return book.latest; });
+  progress = -1;
+  if (hasContinueReading && !books->empty()) {
+    const RecentBook& latestBook = latest != books->end() ? *latest : books->front();
+    progress = latestBook.progressLoaded ? latestBook.progressPercent : loadBookProgress(latestBook.path);
+  }
   if (progress >= 0) snprintf(progressText, sizeof(progressText), "%d%%", progress);
 }
 
@@ -80,6 +92,7 @@ void CoverGridHomeUi::noteThumbHeight(int slotHeight) {
   const int height = std::max(1, slotHeight + 8);
   if (thumbHeight != height) {
     thumbHeight = height;
+    rememberedThumbHeight = height;
     thumbHeightChanged = true;
     refreshCoverPaths();
   }
@@ -88,12 +101,17 @@ void CoverGridHomeUi::noteThumbHeight(int slotHeight) {
 void CoverGridHomeUi::onAction(const fui::ActionEvent& event, void* user) {
   auto& self = *static_cast<CoverGridHomeUi*>(user);
   self.pending = event.value;
+  self.lastLongPress = event.longPress;
   self.app.clearTapFlash();
 }
 
 int CoverGridHomeUi::selectedAction(const MappedInputManager& input) {
   pending = -1;
-  const auto touch = routeTouch(input);
+  lastLongPress = false;
+  const auto touch = routeTouch(input, titlesOnly);
+  if (touch.event && touch.event.longPress) {
+    return pending;
+  }
   return touch.snap.touchReleased ? pending : -1;
 }
 
@@ -104,15 +122,19 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
   coverCache.prepare();
   const auto& theme = screen.theme();
   const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true);
-  screen.setContentMarginFromScreen(fui::Insets{
-      static_cast<int16_t>(safe.y), static_cast<int16_t>(renderer.getScreenWidth() - safe.x - safe.width),
-      static_cast<int16_t>(renderer.getScreenHeight() - safe.y - safe.height), static_cast<int16_t>(safe.x)});
+  // Sides clear the rounded corners like the header, so the grid lines up under it.
+  const int corner = BoardConfig::ACTIVE.cornerRadius;
+  const auto left = static_cast<int16_t>(std::max(safe.x, corner));
+  const auto right = static_cast<int16_t>(std::max(renderer.getScreenWidth() - safe.x - safe.width, corner));
+  screen.setContentMarginFromScreen(fui::Insets{static_cast<int16_t>(safe.y), right,
+                                                static_cast<int16_t>(renderer.getScreenHeight() - safe.y - safe.height),
+                                                left});
   // Horizontal inset sized so the outer cover columns (content x plus the
   // grid's cell inset) sit on the theme's side-padding line: the heading and
   // tabs then align with the clock and battery, which tuck a few px further
   // in (headerStatusInset's optical bias).
   const int16_t hInset = std::max<int16_t>(
-      0, static_cast<int16_t>(UITheme::getInstance().getMetrics().headerSidePadding - COVER_CELL_INSET - safe.x));
+      0, static_cast<int16_t>(UITheme::getInstance().getMetrics().headerSidePadding - COVER_CELL_INSET - left));
   // Drop the status band, hero, and grid down: touch boards get a full step
   // (no button-hint band to fit), button boards a modest nudge. The tabs stay
   // put (bottom-anchored below).
@@ -125,9 +147,22 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
   screen.takeTop(UITheme::getInstance().getMetrics().batteryBarHeight, theme.spaceSm);
   // Button boards run tighter above the tabs to make room for the top step.
   const int16_t tabGap = BoardConfig::hasTouch() ? theme.spaceSm : static_cast<int16_t>(4);
+  const auto& board = BoardConfig::ACTIVE;
   auto tabRect = screen.takeBottom(UITheme::getInstance().getMetrics().coverGridTabBarHeight, tabGap);
+  // The board's tab height sits at the bottom of the theme's slot, then its
+  // offset lower; the slot itself is unchanged, so the grid keeps its size.
+  const auto tabHeight = static_cast<int16_t>(tabRect.height * board.tabBarHeightPct / 100);
+  tabRect.y = static_cast<int16_t>(tabRect.y + tabRect.height - tabHeight + board.tabBarOffsetY);
+  tabRect.height = tabHeight;
+  // The board's share of the row the tabs spread across, centered.
+  const auto fitTabWidth = [&board](fui::Rect rect) {
+    const auto width = static_cast<int16_t>(rect.width * board.tabBarWidthPct / 100);
+    rect.x = static_cast<int16_t>(rect.x + (rect.width - width) / 2);
+    rect.width = width;
+    return rect;
+  };
   if (books->empty()) {
-    drawTabs(screen, tabRect.inset(fui::Insets{0, COVER_CELL_INSET, 0, COVER_CELL_INSET}));
+    drawTabs(screen, fitTabWidth(tabRect.inset(fui::Insets{0, COVER_CELL_INSET, 0, COVER_CELL_INSET})));
     drawEmpty(screen);
     drawHeaderBand();
     return;
@@ -136,7 +171,7 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
     drawTitleList(screen);
     tabRect.x = gridBounds.x + grid.cellInset.left;
     tabRect.width = gridBounds.width - grid.cellInset.left - grid.cellInset.right;
-    drawTabs(screen, tabRect);
+    drawTabs(screen, fitTabWidth(tabRect));
     drawHeaderBand();
     return;
   }
@@ -155,7 +190,7 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
   drawGrid(screen);
   tabRect.x = gridBounds.x + grid.cellInset.left;
   tabRect.width = gridBounds.width - grid.cellInset.left - grid.cellInset.right;
-  drawTabs(screen, tabRect);
+  drawTabs(screen, fitTabWidth(tabRect));
   drawHeaderBand();
 }
 
@@ -291,11 +326,11 @@ void CoverGridHomeUi::drawTitleList(UiScreen& screen) {
   const auto& theme = screen.theme();
   const fui::Rect body = screen.body();
   const bool landscape = renderer.getScreenWidth() > renderer.getScreenHeight();
-  // Rows are always sized for the maximum, so fewer books leave the top of the screen empty.
+  // Rows are always sized for the maximum, so fewer books leave the top of the screen empty
+  // (allowing the home background to show), matching perf behavior.
   const int columns = landscape ? 2 : 1;
   const int rows = (MAX_TITLE_BOOKS + columns - 1) / columns;
-  // Wider gaps with a background so the image shows between the white boxes.
-  const int gap = background ? 6 : 2;
+  constexpr int gap = 2;
   grid.cellInset = fui::Insets{0, TITLE_ROW_SIDE_INSET, 0, TITLE_ROW_SIDE_INSET};
   grid.gap = grid.rowGap = gap;
   grid.rowHeight = static_cast<int16_t>(std::max(1, (body.height - (rows - 1) * gap) / rows));
@@ -304,9 +339,9 @@ void CoverGridHomeUi::drawTitleList(UiScreen& screen) {
   grid.coverSize.height = grid.rowHeight;
   rowRadius = theme.listRowRadius;
 
-  grid.count = static_cast<uint16_t>(std::min<size_t>(books->size(), titleSlots));
+  grid.count = static_cast<uint16_t>(std::min<size_t>(books->size(), static_cast<size_t>(titleSlots)));
   // Latest book sits on the bottom row, so anchor a short list to the bottom.
-  const int emptyRows = rows - (grid.count + columns - 1) / columns;
+  const int emptyRows = rows - (static_cast<int>(grid.count) + columns - 1) / columns;
   gridBounds = body;
   gridBounds.y = static_cast<int16_t>(gridBounds.y + emptyRows * (grid.rowHeight + gap));
   gridBounds.height = static_cast<int16_t>(gridBounds.height - emptyRows * (grid.rowHeight + gap));
@@ -314,7 +349,7 @@ void CoverGridHomeUi::drawTitleList(UiScreen& screen) {
   grid.columns = static_cast<uint8_t>(columns);
   grid.columnLayout = fui::CoverGridColumnLayout::EqualWidth;
   grid.action = SELECT;
-  grid.inputMask = fui::InputTouch;
+  grid.inputMask = static_cast<uint16_t>(fui::InputTouch | fui::InputLongPress);
   // Selection is painted per row so it matches the settings list highlight.
   grid.selectedIndex = -1;
   grid.selectionIndicator = fui::CoverGridSelectionIndicator::Cell;
@@ -330,8 +365,7 @@ void CoverGridHomeUi::drawTitleList(UiScreen& screen) {
     return fui::coverGridItem(nullptr, static_cast<CoverGridHomeUi*>(user)->grid.count - 1 - index);
   };
   grid.coverPainterUserData = this;
-  grid.coverPainter = [](fui::DrawTarget& target, fui::Rect row, const fui::CoverGridItem& item, uint16_t,
-                         void* user) {
+  grid.coverPainter = [](fui::DrawTarget& target, fui::Rect row, const fui::CoverGridItem& item, uint16_t, void* user) {
     return static_cast<CoverGridHomeUi*>(user)->paintTitleRow(target, row, item.actionValue);
   };
   fui::coverGrid(screen.frame(), gridBounds, grid);
@@ -345,48 +379,66 @@ bool CoverGridHomeUi::paintTitleRow(fui::DrawTarget& target, fui::Rect rect, con
     const size_t slash = book.path.find_last_of('/');
     title = book.path.c_str() + (slash == std::string::npos ? 0 : slash + 1);
   }
-  const bool latest = index == 0;
-  const bool isSelected = static_cast<int>(index) == selected;
-  const auto ink = fui::Paint::solid(fui::Color::Black);
-  const auto paper = fui::Paint::solid(fui::Color::White);
+  const bool latest = book.latest;
+  target.fill(rect,
+              static_cast<int>(index) == selected ? fui::Paint::dither(fui::Color::LightGray)
+                                                  : fui::Paint::solid(fui::Color::White),
+              rowRadius);
+  if (latest) target.stroke(rect, fui::Paint::solid(fui::Color::Black), 1, rowRadius);
+
   const auto style = latest ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
   const int lineHeight = std::max(1, renderer.getLineHeight(TITLE_LIST_FONT_ID));
-  const int maxLines = std::clamp((rect.height - 2 * TITLE_ROW_VPADDING) / lineHeight, 1, 3);
-  const auto lines =
-      renderer.wrappedText(TITLE_LIST_FONT_ID, title, rect.width - 2 * TITLE_ROW_TEXT_PADDING, maxLines, style);
-  const int textHeight = lineHeight * static_cast<int>(lines.size());
+  constexpr int PIN_ICON_SIZE = 14;
 
-  if (!background) {
-    target.fill(rect, isSelected ? fui::Paint::dither(fui::Color::LightGray) : paper, rowRadius);
-    if (latest) target.stroke(rect, ink, 1, rowRadius);
-  } else {
-    // Full-row white boxes, the same size as the selection frame; the image shows in the gaps.
-    target.fill(rect, paper, rowRadius);
-    if (isSelected) {
-      target.stroke(rect, ink, 2, rowRadius);
-    } else if (latest) {
-      target.stroke(rect, ink, 1, rowRadius);
-    }
+  char progressLabel[12] = {};
+  int progressWidth = 0;
+  const bool showProgress = book.progressLoaded && book.progressPercent >= 0;
+  if (showProgress) {
+    snprintf(progressLabel, sizeof(progressLabel), "%d%%", std::clamp(book.progressPercent, 0, 100));
+    progressWidth = renderer.getTextAdvanceX(TITLE_LIST_FONT_ID, progressLabel, EpdFontFamily::REGULAR) + 8;
   }
 
-  int y = rect.y + (rect.height - textHeight) / 2;
+  const int pinPadding = book.pinned ? PIN_ICON_SIZE + 6 : 0;
+  const int textMaxWidth = std::max(1, rect.width - 2 * TITLE_ROW_TEXT_PADDING - progressWidth - pinPadding);
+  const int maxLines = std::clamp((rect.height - 2 * TITLE_ROW_VPADDING) / lineHeight, 1, 3);
+  const auto lines = renderer.wrappedText(TITLE_LIST_FONT_ID, title, textMaxWidth, maxLines, style);
+  int y = rect.y + (rect.height - lineHeight * static_cast<int>(lines.size())) / 2;
   for (const auto& line : lines) {
     renderer.drawText(TITLE_LIST_FONT_ID, rect.x + TITLE_ROW_TEXT_PADDING, y, line.c_str(), true, style);
     y += lineHeight;
+  }
+  if (showProgress) {
+    const int iconSpace = pinPadding;
+    const int progressX = rect.x + rect.width - TITLE_ROW_TEXT_PADDING - iconSpace -
+                          renderer.getTextAdvanceX(TITLE_LIST_FONT_ID, progressLabel, EpdFontFamily::REGULAR);
+    const int progressY = rect.y + (rect.height - lineHeight) / 2;
+    renderer.drawText(TITLE_LIST_FONT_ID, progressX, progressY, progressLabel, true, EpdFontFamily::REGULAR);
+  }
+  if (book.pinned) {
+    const int16_t iconX = static_cast<int16_t>(rect.x + rect.width - TITLE_ROW_TEXT_PADDING - PIN_ICON_SIZE);
+    const int16_t iconY = static_cast<int16_t>(rect.y + (rect.height - PIN_ICON_SIZE) / 2);
+    const auto pinInk = fui::Paint::solid(fui::Color::Black);
+    target.fill(fui::Rect{static_cast<int16_t>(iconX + 3), iconY, 8, 3}, pinInk, 1);
+    target.line(fui::Point{static_cast<int16_t>(iconX + 4), static_cast<int16_t>(iconY + 3)},
+                fui::Point{static_cast<int16_t>(iconX + 10), static_cast<int16_t>(iconY + 9)}, 2, pinInk);
+    target.line(fui::Point{static_cast<int16_t>(iconX + 10), static_cast<int16_t>(iconY + 9)},
+                fui::Point{static_cast<int16_t>(iconX + 4), static_cast<int16_t>(iconY + 14)}, 2, pinInk);
   }
   return true;
 }
 
 void CoverGridHomeUi::drawTabs(UiScreen& screen, fui::Rect rect) {
   static constexpr const uint8_t* ICONS[] = {FolderIcon, LibraryIcon, BlocksIcon, TransferIcon, Settings2Icon};
+  // Games sits before Settings in the menu but has no tab: it opens by swipe.
+  constexpr int SETTINGS_ICON = 4;
   int count = 0;
-  for (int i = 0; i < 5; ++i) {
-    if (i == 2 && !hasOpds) continue;
+  for (int i = 0; i <= SETTINGS_ICON; ++i) {
+    if (i == 2 && slotTab == SlotTab::NONE) continue;
     auto& tab = tabItems[count];
-    tab.value = books->size() + count;
+    tab.value = static_cast<int>(books->size()) + count + (i == SETTINGS_ICON ? 1 : 0);
+    ++count;
     tab.selected = selected == tab.value;
     tab.label = nullptr;
-    ++count;
   }
   tabs.tabs = tabItems.data();
   tabs.count = count;
@@ -397,13 +449,15 @@ void CoverGridHomeUi::drawTabs(UiScreen& screen, fui::Rect rect) {
   tabs.iconPainterUserData = this;
   tabs.iconPainter = [](fui::DrawTarget&, fui::Rect iconRect, const fui::TabItem& tab, uint8_t, void* user) {
     const auto& self = *static_cast<CoverGridHomeUi*>(user);
-    const int index = tab.value - static_cast<int>(self.books->size());
-    const int icon = !self.hasOpds && index >= 2 ? index + 1 : index;
-    self.renderer.drawIcon(ICONS[icon], iconRect.x, iconRect.y, iconRect.width);
+    int icon = tab.value - static_cast<int>(self.books->size());
+    if (self.slotTab == SlotTab::NONE && icon >= 2) ++icon;
+    if (icon > SETTINGS_ICON) icon = SETTINGS_ICON;
+    const uint8_t* bitmap = icon == 2 && self.slotTab == SlotTab::OPDS ? BookIcon : ICONS[icon];
+    self.renderer.drawIcon(bitmap, iconRect.x, iconRect.y, iconRect.width);
     return true;
   };
-  tabs.tabStyles.normal.background = fui::Paint::solid(fui::Color::White);
-  tabs.tabStyles.selected.background = fui::Paint::solid(fui::Color::White);
+  // No pill fill; the underline marks the selected tab.
+  tabs.tabStyles.explicitlySet = true;
   tabs.selectedUnderline = 2;
   tabs.distributedSlotWidth = 0;
   fui::tabBar(screen.frame(), rect, tabs);

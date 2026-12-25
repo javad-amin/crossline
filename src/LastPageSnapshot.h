@@ -12,5 +12,5 @@ void remember(const GfxRenderer& renderer);
 // Saves the remembered page to SD, or drops a stale file if none was remembered.
 void persist(const GfxRenderer& renderer);
 // Loads the saved page into the frame buffer; false when missing or mismatched.
-bool load(const GfxRenderer& renderer);
+bool load(GfxRenderer& renderer);
 }  // namespace last_page

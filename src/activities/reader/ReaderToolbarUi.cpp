@@ -9,7 +9,6 @@
 
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
-#include "ReaderTools.h"
 #include "components/UITheme.h"
 #include "components/icons/readerToolbarIcons.h"
 
@@ -33,7 +32,7 @@ constexpr int16_t kScrubGap = 12;     // air between the buttons and the track
 // pill. The whole slot is the tap target; the row height sets its size.
 constexpr int16_t kToolRowH = 80;
 constexpr int16_t kToolPillInset = 10;
-constexpr int kToolCount = READER_TOOL_COUNT;
+constexpr int kToolCount = 3;
 // Bottom sheet height for the panels. ListNav fits whole rows in the remaining
 // list area; any spare pixels stay between the list and the switcher.
 constexpr int kPanelHeightPercent = 62;
@@ -104,13 +103,9 @@ void ReaderToolbarUi::screenFn(UiScreen& screen, void* user) {
 // tiles, no labels -- the glyphs carry the meaning).
 void ReaderToolbarUi::buildToolRow(UiScreen& screen, const fui::LayoutAnchor anchor, const int16_t sideInset) {
   const auto& tokens = screen.theme();
-  fui::BitmapRef icons[kToolCount];
-  icons[READER_TOOL_CONTENTS] = fui::bitmapFromIcon(icon_reader_contents_24);
-  icons[READER_TOOL_TEXT] = fui::bitmapFromIcon(icon_reader_text_24);
-  icons[READER_TOOL_BOOKMARK] =
-      fui::bitmapFromIcon(model_.pageBookmarked ? icon_reader_bookmarked_24 : icon_reader_bookmark_24);
-  icons[READER_TOOL_LATEST_BOOKMARK] = fui::bitmapFromIcon(icon_reader_latest_bookmark_24);
-  icons[READER_TOOL_MORE] = fui::bitmapFromIcon(icon_reader_more_24);
+  const fui::BitmapRef icons[kToolCount] = {fui::bitmapFromIcon(icon_reader_contents_24),
+                                            fui::bitmapFromIcon(icon_reader_text_24),
+                                            fui::bitmapFromIcon(icon_reader_more_24)};
   // sideInset absorbs the difference between the two hosts' content bands
   // (the toolbar's is spaceLg-inset, the panel's is full width): the slots
   // must land on the same x either way, or the icons jump when a tap swaps
@@ -277,11 +272,12 @@ void ReaderToolbarUi::buildPanel(UiScreen& screen) {
   listProps_.inputMask = fui::InputTouch;  // physical buttons stay with the reader
   listProps_.rowHeight = rowH;
   listProps_.rowGap = rowGap;
-  // The label column starts flush with the panel title (no list-side padding
-  // on top of the sheet's own inset). Body-size text: small reads condensed
-  // and the taller row doubles as the tap target.
+  listProps_.toggleCheckbox = true;
+  listProps_.toggleWidth = 28;
+  listProps_.toggleHeight = 28;
+  // Keep labels and values inside the theme's selection shape.
   listProps_.labelText = tokens.bodyText;
-  listProps_.sidePadding = 0;
+  listProps_.sidePadding = tokens.listSidePadding;
   // The list band spans the sheet's full width -- the scroll track hugs the
   // panel edge (theme bezel inset included) exactly like a full-screen list.
   // rowInset pulls the rows back to the title's spaceLg alignment.
@@ -305,6 +301,7 @@ void ReaderToolbarUi::buildPanel(UiScreen& screen) {
     fui::ListItem item;
     item.label = windowLabels_[i].c_str();
     item.value = windowValues_[i].empty() ? nullptr : windowValues_[i].c_str();
+    if (model_.rowCheckbox) model_.rowCheckbox(model_.rowCheckboxContext, index, item);
     item.actionValue = static_cast<int16_t>(index);
     windowItems_[i] = item;
   }
@@ -321,7 +318,11 @@ void ReaderToolbarUi::buildPanel(UiScreen& screen) {
   const int totalPages = pageRows > 0 ? (count + pageRows - 1) / pageRows : 0;
   if (totalPages > 1) {
     char buf[16];
-    snprintf(buf, sizeof(buf), "%d/%d", nav_.top / pageRows + 1, totalPages);
+    // The viewport stops at count - pageRows so the last page stays full; a
+    // partly-advanced top is already the next page (7 rows, 5 per page: top 2
+    // is page 2/2, not 1/2).
+    const int page = std::min(totalPages, (nav_.top + pageRows - 1) / pageRows + 1);
+    snprintf(buf, sizeof(buf), "%d/%d", page, totalPages);
     fui::TextStyle pageStyle = tokens.smallText;
     pageStyle.align = fui::TextAlign::Right;
     screen.target().text(pageIndicatorRect_, buf, pageStyle);
