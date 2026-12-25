@@ -372,7 +372,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t homeTitleListBooks = HOME_TITLE_LIST_DEFAULT_INDEX;
   int getHomeTitleListBookCount() const {
     return HOME_TITLE_LIST_COUNTS[homeTitleListBooks < sizeof(HOME_TITLE_LIST_COUNTS) ? homeTitleListBooks
-                                                                                    : HOME_TITLE_LIST_DEFAULT_INDEX];
+                                                                                      : HOME_TITLE_LIST_DEFAULT_INDEX];
   }
   // Title List home: replace the top row with a random library book.
   uint8_t homeRandomBook = 0;
@@ -418,8 +418,9 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Show the title and author read from inside each book rather than its
   // filename. Users can disable this to make index rebuilds skip EPUB parsing.
   uint8_t libraryUseMetadata = 1;
-  // Library Recent tab lists only opened books, without the by-arrival list below them (0 = off, 1 = on)
-  uint8_t libraryRecentOpenedOnly = 0;
+  // Library Recent tab lists only opened books, without the by-arrival list below them (0 = off, 1 = on).
+  // Saved as "libraryRecentOnlyOpened": upstream's key holds its old default of 0 in existing settings files.
+  uint8_t libraryRecentOpenedOnly = 1;
   // Remove a book from the Recent Books list when its End-of-Book screen is reached (0 = off, 1 = on)
   uint8_t removeReadBooksFromRecents = 0;
   // Move epub to /Read/ folder on SD card when finished (0 = disabled, 1 = enabled)

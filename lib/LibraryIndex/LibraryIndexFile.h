@@ -17,8 +17,8 @@
 namespace library {
 
 enum class SortOrder : uint8_t {
-  // "Recent" orders by file modification time (arrival on the card), oldest
-  // first in Asc; firstSeen breaks ties for filesystems without timestamps.
+  // "Recent" orders by when the index first saw a book, oldest first in Asc.
+  // Books found by the same build follow their file modification time.
   RecentAsc,
   RecentDesc,
   TitleAsc,

@@ -69,10 +69,9 @@ class UiTabListActivity : public UiListActivity {
   std::vector<freeink::ui::ListNav> tabNavs;
   bool navigationStartedOnTabs = false;
 
-  // When > 0, each tab pill is capped at its label width plus this padding
-  // per side, centered in its unchanged equal-width slot. With few tabs the
-  // default full-slot pill stretches across a third of the screen; screens
-  // with more tabs (Settings) keep the default of 0 (fill the slot).
+  // When > 0, each tab is as wide as its label plus this padding per side, laid
+  // out from the left. A row that does not fit falls back to equal-width slots.
+  // The default of 0 (Settings) fills equal-width slots.
   int16_t tabPillMaxPad = 0;
 
  private:

@@ -38,6 +38,9 @@ inline constexpr uint8_t CLIX_FOLD_VERSION = 5;
 inline constexpr uint32_t CLIX_ALIGN = 512;
 inline constexpr size_t CLIX_FOLD_BYTES = 96;
 inline constexpr size_t CLIX_AUTHOR_KEY_BYTES = 12;
+// Leading bytes of the fold or surname key that decide the title and author
+// orders. Rows that agree on all of them are not ordered any further.
+inline constexpr size_t CLIX_SORT_KEY_BYTES = 12;
 
 // A 2000-book card already produces a 429 KiB index. This hard bound keeps every
 // record count and permutation ordinal representable by uint16_t.
@@ -58,6 +61,9 @@ inline uint64_t clixPathHash(const char* data, const size_t len) {
 enum ClixFlags : uint8_t {
   CLIX_FLAG_RANKS_DEGRADED = 1 << 0,
   CLIX_FLAG_DEDUP_DEGRADED = 1 << 1,
+  // firstSeen alone gives the arrival order. Without it, firstSeen follows the
+  // directory walk and the next rebuild renumbers by modification time.
+  CLIX_FLAG_ARRIVAL_RANKED = 1 << 2,
 };
 
 enum ClixMetadataStatus : uint8_t {
