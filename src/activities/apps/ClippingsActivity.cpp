@@ -8,11 +8,15 @@
 #include <Serialization.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
+#include <set>
 #include <string>
+#include <utility>
 
 #include "ClippingStore.h"
 #include "activities/reader/EpubReaderClippingListActivity.h"
+#include "clippings/ClippingExport.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
@@ -21,6 +25,9 @@ namespace fui = freeink::ui;
 
 namespace {
 constexpr char CLIPPINGS_DIR[] = "/.crosspoint/clippings";
+// The export row comes before the books.
+constexpr int EXPORT_ROW = 0;
+constexpr int FIRST_BOOK_ROW = 1;
 
 bool endsWith(const std::string& s, const char* suffix) {
   const size_t n = std::strlen(suffix);
@@ -86,22 +93,69 @@ void ClippingsActivity::scanBooks() {
 
 void ClippingsActivity::rebuildRows() {
   rowItems.clear();
-  rowItems.reserve(books.size());
+  if (books.empty()) return;
+  rowItems.reserve(books.size() + FIRST_BOOK_ROW);
+  freeink::ui::ListItem exportItem;
+  exportItem.label = tr(STR_EXPORT_CLIPPINGS);
+  exportItem.subtitle = tr(STR_EXPORT_CLIPPINGS_HINT);
+  exportItem.actionValue = EXPORT_ROW;
+  rowItems.push_back(exportItem);
   for (size_t i = 0; i < books.size(); ++i) {
     freeink::ui::ListItem item;
     item.label = books[i].title.c_str();
     item.subtitle = books[i].author.empty() ? nullptr : books[i].author.c_str();
-    item.actionValue = static_cast<int16_t>(i);
+    item.actionValue = static_cast<int16_t>(i + FIRST_BOOK_ROW);
     rowItems.push_back(item);
   }
 }
 
-int ClippingsActivity::listCount() const { return static_cast<int>(books.size()); }
+int ClippingsActivity::listCount() const { return static_cast<int>(rowItems.size()); }
 const char* ClippingsActivity::headerTitle() const { return tr(STR_CLIPPINGS); }
 
 void ClippingsActivity::activateIndex(int index) {
-  if (index < 0 || index >= static_cast<int>(books.size())) return;
-  openBook(static_cast<size_t>(index));
+  if (popup.isActive() || index < 0 || index >= listCount()) return;
+  if (index == EXPORT_ROW) {
+    app.clearTapFlash();
+    exportAll();
+    return;
+  }
+  openBook(static_cast<size_t>(index - FIRST_BOOK_ROW));
+}
+
+void ClippingsActivity::exportAll() {
+  {
+    RenderLock lock(*this);
+    GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
+  }
+  int exported = 0;
+  std::set<std::string> usedPaths;
+  for (const BookEntry& book : books) {
+    if (CLIPPINGS.loadForBook(book.path, book.title, book.author, book.bookType) &&
+        clippingExport::writeBook(CLIPPINGS, clippingExport::pathForBook(book.title, book.author, usedPaths))) {
+      ++exported;
+    }
+    CLIPPINGS.unload();
+  }
+
+  const int total = static_cast<int>(books.size());
+  char message[96];
+  if (exported == total) {
+    snprintf(message, sizeof(message), tr(STR_EXPORT_CLIPPINGS_DONE), exported);
+  } else {
+    snprintf(message, sizeof(message), tr(STR_EXPORT_CLIPPINGS_FAILED), exported, total);
+  }
+  const char* options[] = {tr(STR_OK_BUTTON)};
+  popup.showMessage(tr(STR_EXPORT_CLIPPINGS), message, options, 1, 0, [this](int) { requestUpdate(); });
+  requestUpdate();
+}
+
+bool ClippingsActivity::handleCustomInput() {
+  return popup.handleInput(mappedInput, [this] { requestUpdate(); });
+}
+
+void ClippingsActivity::render(RenderLock&& lock) {
+  if (popup.processRender(renderer, mappedInput)) return;
+  UiListActivity::render(std::move(lock));
 }
 
 void ClippingsActivity::openBook(size_t index) {
@@ -141,7 +195,7 @@ void ClippingsActivity::buildScreen(UiScreen& screen) {
     return;
   }
   fui::ListProps props;
-  props.count = static_cast<uint16_t>(books.size());
+  props.count = static_cast<uint16_t>(rowItems.size());
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;
   syncListViewport(screen, props);
