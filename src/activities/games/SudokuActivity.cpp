@@ -478,8 +478,10 @@ void SudokuActivity::drawBoard() {
   const int pencilY = paletteTop();
   const int clearY = pencilY + btnH + gap;
 
-  if (pencilMode) renderer.fillRect(x, pencilY, buttonWidth, btnH);
-  else renderer.drawRect(x, pencilY, buttonWidth, btnH, 2, true);
+  if (pencilMode)
+    renderer.fillRect(x, pencilY, buttonWidth, btnH);
+  else
+    renderer.drawRect(x, pencilY, buttonWidth, btnH, 2, true);
   const char* pencilLabel = pencilMode ? tr(STR_SUDOKU_PENCIL_ON) : tr(STR_SUDOKU_PENCIL_OFF);
   const int pencilLabelY = pencilY + (btnH - renderer.getLineHeight(UI_10_FONT_ID)) / 2;
   const int pencilLabelWidth = renderer.getTextWidth(UI_10_FONT_ID, pencilLabel);
@@ -575,8 +577,10 @@ void SudokuActivity::drawNumberPalette() {
       const int x = left + col * size;
       const int y = top + row * size;
       const bool selected = screen == Screen::NumberPicker && selectedDigit == static_cast<uint8_t>(digit);
-      if (selected) renderer.fillRect(x, y, size, size);
-      else renderer.drawRect(x, y, size, size, 2, true);
+      if (selected)
+        renderer.fillRect(x, y, size, size);
+      else
+        renderer.drawRect(x, y, size, size, 2, true);
       char text[2] = {static_cast<char>('0' + digit), '\0'};
       const int font = (size >= 44) ? UI_12_FONT_ID : UI_10_FONT_ID;
       const int textWidth = renderer.getTextWidth(font, text);
@@ -588,8 +592,7 @@ void SudokuActivity::drawNumberPalette() {
 
 void SudokuActivity::drawNumberPicker() {
   const int y = paletteTop() + digitButtonSize() * 3 + 4;
-  renderer.drawCenteredText(UI_10_FONT_ID, y,
-                            selectedDigit == 0 ? tr(STR_CLEAR_BUTTON) : tr(STR_SUDOKU_PICK_NUMBER));
+  renderer.drawCenteredText(UI_10_FONT_ID, y, selectedDigit == 0 ? tr(STR_CLEAR_BUTTON) : tr(STR_SUDOKU_PICK_NUMBER));
 }
 
 void SudokuActivity::drawComplete() {

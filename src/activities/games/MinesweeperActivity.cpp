@@ -14,10 +14,14 @@
 namespace {
 const char* difficultyName(const minesweeper::Difficulty d) {
   switch (d) {
-    case minesweeper::Difficulty::Easy: return tr(STR_SUDOKU_EASY); // reuse Easy/Normal/Hard/Expert labels
-    case minesweeper::Difficulty::Normal: return tr(STR_SUDOKU_NORMAL);
-    case minesweeper::Difficulty::Hard: return tr(STR_SUDOKU_HARD);
-    case minesweeper::Difficulty::Expert: return tr(STR_SUDOKU_EXPERT);
+    case minesweeper::Difficulty::Easy:
+      return tr(STR_SUDOKU_EASY);  // reuse Easy/Normal/Hard/Expert labels
+    case minesweeper::Difficulty::Normal:
+      return tr(STR_SUDOKU_NORMAL);
+    case minesweeper::Difficulty::Hard:
+      return tr(STR_SUDOKU_HARD);
+    case minesweeper::Difficulty::Expert:
+      return tr(STR_SUDOKU_EXPERT);
   }
   return tr(STR_SUDOKU_EASY);
 }
@@ -92,9 +96,7 @@ int MinesweeperActivity::cellSize() const {
   return std::min(csW, csH);
 }
 
-int MinesweeperActivity::boardLeft() const {
-  return (renderer.getScreenWidth() - cellSize() * board.cfg.w) / 2;
-}
+int MinesweeperActivity::boardLeft() const { return (renderer.getScreenWidth() - cellSize() * board.cfg.w) / 2; }
 
 int MinesweeperActivity::boardTop() const {
   const auto& metrics = UITheme::getInstance().getMetrics();
@@ -117,7 +119,8 @@ void MinesweeperActivity::loop() {
       return;
     }
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-      if (startSelection == 0) continueGame();
+      if (startSelection == 0)
+        continueGame();
       else {
         screen = Screen::Difficulty;
         requestUpdate();
@@ -132,7 +135,8 @@ void MinesweeperActivity::loop() {
       const int margin = std::max(20, UITheme::getInstance().getMetrics().contentSidePadding);
       if (tx >= margin && tx < renderer.getScreenWidth() - margin && idx >= 0 && idx < 2 && ty >= top) {
         startSelection = idx;
-        if (startSelection == 0) continueGame();
+        if (startSelection == 0)
+          continueGame();
         else {
           screen = Screen::Difficulty;
           requestUpdate();
@@ -152,45 +156,89 @@ void MinesweeperActivity::loop() {
       }
       return;
     }
-    if (mappedInput.wasReleased(MappedInputManager::Button::Up) || mappedInput.wasReleased(MappedInputManager::Button::Left)) {
+    if (mappedInput.wasReleased(MappedInputManager::Button::Up) ||
+        mappedInput.wasReleased(MappedInputManager::Button::Left)) {
       difficulty = static_cast<minesweeper::Difficulty>((static_cast<int>(difficulty) + 3) % 4);
-      requestUpdate(); return;
+      requestUpdate();
+      return;
     }
-    if (mappedInput.wasReleased(MappedInputManager::Button::Down) || mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+    if (mappedInput.wasReleased(MappedInputManager::Button::Down) ||
+        mappedInput.wasReleased(MappedInputManager::Button::Right)) {
       difficulty = static_cast<minesweeper::Difficulty>((static_cast<int>(difficulty) + 1) % 4);
-      requestUpdate(); return;
+      requestUpdate();
+      return;
     }
-    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) { newGame(); return; }
-    int x=0,y=0;
-    if (mappedInput.wasScreenTapped(x,y)) {
+    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+      newGame();
+      return;
+    }
+    int x = 0, y = 0;
+    if (mappedInput.wasScreenTapped(x, y)) {
       const auto& metrics = UITheme::getInstance().getMetrics();
       const int rowHeight = std::max(42, renderer.getLineHeight(UI_12_FONT_ID) + 20);
       const int listTop = metrics.topPadding + metrics.headerHeight + 40;
       const int idx = (y - listTop) / rowHeight;
-      if (idx >= 0 && idx < 4) { difficulty = static_cast<minesweeper::Difficulty>(idx); newGame(); }
+      if (idx >= 0 && idx < 4) {
+        difficulty = static_cast<minesweeper::Difficulty>(idx);
+        newGame();
+      }
     }
     return;
   }
 
   if (screen == Screen::Result) {
-    if (mappedInput.wasReleased(MappedInputManager::Button::Back)) { screen = Screen::Difficulty; requestUpdate(); return; }
-    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) { newGame(); return; }
-    int x=0,y=0; if (mappedInput.wasScreenTapped(x,y)) newGame();
+    if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+      screen = Screen::Difficulty;
+      requestUpdate();
+      return;
+    }
+    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+      newGame();
+      return;
+    }
+    int x = 0, y = 0;
+    if (mappedInput.wasScreenTapped(x, y)) newGame();
     return;
   }
 
   // Playing
-  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) { saveProgress(); screen = Screen::Difficulty; requestUpdate(); return; }
-  if (mappedInput.wasReleased(MappedInputManager::Button::Up)) { cursorY = std::max(0, cursorY - 1); saveProgress(); requestUpdate(); return; }
-  if (mappedInput.wasReleased(MappedInputManager::Button::Down)) { cursorY = std::min(board.cfg.h - 1, cursorY + 1); saveProgress(); requestUpdate(); return; }
-  if (mappedInput.wasReleased(MappedInputManager::Button::Left)) { cursorX = std::max(0, cursorX - 1); saveProgress(); requestUpdate(); return; }
-  if (mappedInput.wasReleased(MappedInputManager::Button::Right)) { cursorX = std::min(board.cfg.w - 1, cursorX + 1); saveProgress(); requestUpdate(); return; }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    saveProgress();
+    screen = Screen::Difficulty;
+    requestUpdate();
+    return;
+  }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Up)) {
+    cursorY = std::max(0, cursorY - 1);
+    saveProgress();
+    requestUpdate();
+    return;
+  }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Down)) {
+    cursorY = std::min(board.cfg.h - 1, cursorY + 1);
+    saveProgress();
+    requestUpdate();
+    return;
+  }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Left)) {
+    cursorX = std::max(0, cursorX - 1);
+    saveProgress();
+    requestUpdate();
+    return;
+  }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+    cursorX = std::min(board.cfg.w - 1, cursorX + 1);
+    saveProgress();
+    requestUpdate();
+    return;
+  }
 
   // Long press confirm (if supported) to flag, short press to reveal
   if (mappedInput.wasLongPressed(MappedInputManager::Button::Confirm, 600)) {
     minesweeper::toggleFlag(board, cursorX, cursorY);
     saveProgress();
-    requestUpdate(); return;
+    requestUpdate();
+    return;
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     const int i = board.idx(cursorX, cursorY);
@@ -254,10 +302,13 @@ void MinesweeperActivity::drawStartMenu() {
 void MinesweeperActivity::render(RenderLock&&) {
   renderer.clearScreen();
   const auto& metrics = UITheme::getInstance().getMetrics();
-  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, renderer.getScreenWidth(), metrics.headerHeight}, tr(STR_MINESWEEPER));
+  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, renderer.getScreenWidth(), metrics.headerHeight},
+                 tr(STR_MINESWEEPER));
 
-  if (screen == Screen::StartMenu) drawStartMenu();
-  else if (screen == Screen::Difficulty) drawDifficulty();
+  if (screen == Screen::StartMenu)
+    drawStartMenu();
+  else if (screen == Screen::Difficulty)
+    drawDifficulty();
   else {
     drawBoard();
     if (screen == Screen::Result) drawResult();
@@ -270,14 +321,18 @@ void MinesweeperActivity::drawDifficulty() {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int rowHeight = std::max(42, renderer.getLineHeight(UI_12_FONT_ID) + 20);
   const int listTop = metrics.topPadding + metrics.headerHeight + 40;
-  renderer.drawCenteredText(UI_12_FONT_ID, listTop - renderer.getLineHeight(UI_12_FONT_ID) - 12, tr(STR_MINESWEEPER_SELECT_DIFFICULTY));
-  const minesweeper::Difficulty opts[] = {minesweeper::Difficulty::Easy, minesweeper::Difficulty::Normal, minesweeper::Difficulty::Hard, minesweeper::Difficulty::Expert};
+  renderer.drawCenteredText(UI_12_FONT_ID, listTop - renderer.getLineHeight(UI_12_FONT_ID) - 12,
+                            tr(STR_MINESWEEPER_SELECT_DIFFICULTY));
+  const minesweeper::Difficulty opts[] = {minesweeper::Difficulty::Easy, minesweeper::Difficulty::Normal,
+                                          minesweeper::Difficulty::Hard, minesweeper::Difficulty::Expert};
   const int margin = std::max(20, metrics.contentSidePadding);
   for (int i = 0; i < 4; ++i) {
     const int y = listTop + i * rowHeight;
     const bool selected = opts[i] == difficulty;
-    if (selected) renderer.fillRect(margin, y, renderer.getScreenWidth() - margin * 2, rowHeight - 4);
-    else renderer.drawRect(margin, y, renderer.getScreenWidth() - margin * 2, rowHeight - 4);
+    if (selected)
+      renderer.fillRect(margin, y, renderer.getScreenWidth() - margin * 2, rowHeight - 4);
+    else
+      renderer.drawRect(margin, y, renderer.getScreenWidth() - margin * 2, rowHeight - 4);
     const auto cfg = minesweeper::configFor(opts[i]);
     char label[48];
     snprintf(label, sizeof(label), "%s (%dx%d, %d)", difficultyName(opts[i]), cfg.w, cfg.h, cfg.mines);
@@ -355,13 +410,16 @@ void MinesweeperActivity::drawBoard() {
 void MinesweeperActivity::drawResult() {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int y = metrics.topPadding + metrics.headerHeight + 4;
-  if (board.won) renderer.drawCenteredText(UI_12_FONT_ID, y, tr(STR_MINESWEEPER_WIN));
-  else if (board.exploded) renderer.drawCenteredText(UI_12_FONT_ID, y, tr(STR_MINESWEEPER_LOSE));
+  if (board.won)
+    renderer.drawCenteredText(UI_12_FONT_ID, y, tr(STR_MINESWEEPER_WIN));
+  else if (board.exploded)
+    renderer.drawCenteredText(UI_12_FONT_ID, y, tr(STR_MINESWEEPER_LOSE));
 }
 
 void MinesweeperActivity::drawFooter() {
   if (screen == Screen::Playing) {
-    const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_MINESWEEPER_REVEAL_FLAG), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+    const auto labels =
+        mappedInput.mapLabels(tr(STR_BACK), tr(STR_MINESWEEPER_REVEAL_FLAG), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     return;
   }

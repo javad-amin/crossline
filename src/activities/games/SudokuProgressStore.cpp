@@ -62,8 +62,7 @@ bool SudokuProgressStore::fromJson(const JsonVariantConst doc) {
   const int difficulty = doc["difficulty"] | -1;
   if (difficulty < static_cast<int>(sudoku::Difficulty::Easy) ||
       difficulty > static_cast<int>(sudoku::Difficulty::Dev) || !doc["pencilMode"].is<bool>() ||
-      !readBoard(doc["givens"], savedPuzzle.givens, true) ||
-      !readBoard(doc["solution"], savedPuzzle.solution, false) ||
+      !readBoard(doc["givens"], savedPuzzle.givens, true) || !readBoard(doc["solution"], savedPuzzle.solution, false) ||
       !readBoard(doc["entries"], savedEntries, true) || !readNotes(doc["notes"], savedNotes) ||
       !sudoku::isValidSolution(savedPuzzle.solution)) {
     LOG_ERR("SUDOKU", "Invalid saved game data");

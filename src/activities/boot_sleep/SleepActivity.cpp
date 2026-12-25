@@ -978,9 +978,9 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
     return;
   }
 
-  const bool invertedBitmap = !preserveBackground &&
-                              SETTINGS.sleepScreenCoverFilter ==
-                                  CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::INVERTED_BLACK_AND_WHITE;
+  const bool invertedBitmap =
+      !preserveBackground &&
+      SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::INVERTED_BLACK_AND_WHITE;
   if (invertedBitmap) {
     renderer.invertScreen();
   }
