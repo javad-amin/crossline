@@ -24,6 +24,7 @@ class LetterGridActivity final : public Activity {
   void choose(int index);
   void moveSelection(int index);
   void turnPage(int delta);
+  void drawPageButton(const LetterGridLayout& grid) const;
   void drawKey(const Rect& cell, const std::string& letter, bool selected) const;
 
   std::string title;

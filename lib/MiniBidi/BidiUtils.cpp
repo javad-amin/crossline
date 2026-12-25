@@ -157,9 +157,11 @@ bool applyBidiVisual(const char* utf8, std::string& out, int paragraphLevel) {
 
   out.clear();
   out.reserve(std::strlen(utf8));
-  // Lam-Alef collapse sentinel and zero-width joining formatters have done
-  // their job during shaping and have no glyphs to render.
-  const auto filtered = [](const uint32_t cp) { return cp == LIGATURE_PLACEHOLDER || cp == 0x200C || cp == 0x200D; };
+  // The Lam-Alef collapse sentinel, zero-width joining formatters, the Arabic
+  // letter mark and the byte order mark have no glyphs to render.
+  const auto filtered = [](const uint32_t cp) {
+    return cp == LIGATURE_PLACEHOLDER || cp == 0x200C || cp == 0x200D || cp == 0x061C || cp == 0xFEFF;
+  };
   for (int i = 0; i < count; i++) {
     const uint32_t cp = shaped[i].wc;
     if (filtered(cp)) continue;
