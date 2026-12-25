@@ -381,6 +381,22 @@ void ActivityManager::goToReaderAtPage(std::string path, const uint32_t page) {
   }
 }
 
+void ActivityManager::goToReaderAtProgress(std::string path, ProgressChangeResult progress) {
+  if (path.empty()) {
+    goToFileBrowser("/");
+    return;
+  }
+  if (FsHelpers::hasImageExtension(path)) {
+    goToReader(std::move(path), false);
+    return;
+  }
+  auto activity =
+      ReaderActivity::create(renderer, mappedInput, std::move(path), false, std::nullopt, std::nullopt, std::move(progress));
+  if (activity) {
+    replaceActivity(std::move(activity));
+  }
+}
+
 void ActivityManager::goToSleep(bool fromTimeout) {
   replaceActivity(std::make_unique<SleepActivity>(renderer, mappedInput, fromTimeout));
   if (pendingAction == PendingAction::Replace) pendingAction = PendingAction::ReplaceForSleep;

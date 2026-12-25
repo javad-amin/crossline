@@ -722,11 +722,15 @@ truncation guard: a build cut short by a power failure cannot pass.
 
 ## Clipping store (`/.crosspoint/clippings/epub_<path-hash>.bin`)
 
-Version 4 retains the version 3 header and page-local range fields. After each
-record's layout signature it stores `startOffset` and `endOffset` (uint32 chapter
-codepoint range, end exclusive; UINT32_MAX means unavailable), `syncRevision`
-(uint64), `pendingUpload` (one byte), and a 65-byte NUL-terminated sync ID. The
-chapter title, text length, and text follow. Versions 1–3 remain readable.
+Version 5 retains the version 4 record fields and appends `noteLength` (uint16)
+and note bytes after the highlight text bytes. Notes are per-clipping user text;
+older versions load with an empty note. Versions 1–4 remain readable.
+
+After each record's layout signature, version 4+ stores `startOffset` and
+`endOffset` (uint32 chapter codepoint range, end exclusive; UINT32_MAX means
+unavailable), `syncRevision` (uint64), `pendingUpload` (one byte), and a
+65-byte NUL-terminated sync ID. The chapter title, text length, highlight text,
+note length, and note bytes follow.
 
 Stable IDs are saved before upload. A sibling `.deleted` file stores fixed
 65-byte IDs awaiting server acknowledgement. Deletions are queued before the
@@ -740,4 +744,4 @@ index is allocated with checked, bounded growth and released on unload.
 Book moves rename the store and its `.deleted` journal (plus recovery sidecars)
 together. The stored source path is informational and is refreshed on the next
 save; the current file path selects the store. Local book deletion cleans up all
-of these sidecars but preserves the independent `My Clippings.txt` export.
+of these sidecars.

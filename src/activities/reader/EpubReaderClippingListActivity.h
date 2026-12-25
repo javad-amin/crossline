@@ -19,6 +19,7 @@ class EpubReaderClippingListActivity final : public UiListActivity {
   void openSelected();
   void readSelected();
   void showDeleteConfirmation();
+  void showListActions();
   void deleteSelected();
 
   int listCount() const override;

@@ -597,9 +597,8 @@ void DictionaryDefinitionActivity::loop() {
     } else if (lookup && lookup->depth > 0) {
       navigateDefinition(true);
     } else {
-      ActivityResult result;
-      result.isCancelled = true;
-      setResult(std::move(result));
+      // Normal close: no lookup chain, or root definition with a short Back.
+      // Long-hold chain exit is handled above and reports isCancelled=true.
       finish();
     }
     return;

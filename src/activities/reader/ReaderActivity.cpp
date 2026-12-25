@@ -35,7 +35,8 @@ ReaderActivity::ReaderActivity(const char* name, GfxRenderer& renderer, MappedIn
 std::unique_ptr<ReaderActivity> ReaderActivity::create(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                                        std::string path, const bool allowFastInitialRefresh,
                                                        std::optional<ChapterResult> initialChapter,
-                                                       std::optional<uint32_t> initialPage) {
+                                                       std::optional<uint32_t> initialPage,
+                                                       std::optional<ProgressChangeResult> initialProgress) {
   // ActivityManager requires heap ownership; each branch allocates exactly one screen-lifetime object.
   std::unique_ptr<ReaderActivity> activity;
   if (FsHelpers::hasXtcExtension(path)) {
@@ -43,7 +44,10 @@ std::unique_ptr<ReaderActivity> ReaderActivity::create(GfxRenderer& renderer, Ma
     if (activity) activity->initialPage = initialPage;
   } else {
     activity = makeUniqueNoThrow<EpubReaderActivity>(renderer, mappedInput, std::move(path), allowFastInitialRefresh);
-    if (activity) activity->initialChapter = std::move(initialChapter);
+    if (activity) {
+      activity->initialChapter = std::move(initialChapter);
+      activity->initialProgress = std::move(initialProgress);
+    }
   }
 
   if (!activity) {

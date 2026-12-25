@@ -35,6 +35,7 @@
 #include "EpubImageViewerActivity.h"
 #include "EpubReaderBookmarksActivity.h"
 #include "EpubReaderChapterSelectionActivity.h"
+#include "EpubReaderClippingDetailActivity.h"
 #include "EpubReaderClippingListActivity.h"
 #include "EpubReaderFootnoteSelectActivity.h"
 #include "EpubReaderPercentSelectionActivity.h"
@@ -57,7 +58,6 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/settings/TextSettingsActivity.h"
 #include "clippings/ClippingText.h"
-#include "clippings/ClippingsManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookmarkUtil.h"
@@ -322,6 +322,19 @@ bool EpubReaderActivity::loadBook() {
     initialChapter.reset();
   }
 
+  if (initialProgress) {
+    if (initialProgress->spineIndex >= 0 && initialProgress->spineIndex < epub->getSpineItemsCount()) {
+      currentSpineIndex = initialProgress->spineIndex;
+      nextPageNumber = std::max(0, initialProgress->page);
+      if (initialProgress->hasVisibleTextOffset) {
+        cachedVisibleTextOffset = {initialProgress->visibleTextOffset};
+      }
+      cachedSpineIndex = currentSpineIndex;
+      cachedChapterTotalPageCount = 0;
+    }
+    initialProgress.reset();
+  }
+
   loadLinkStack();
   loadCachedBookmarks();
   if (!CLIPPINGS.loadForBook(epub->getPath(), epub->getTitle(), epub->getAuthor(), "epub")) {
@@ -484,17 +497,28 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
        ++pageOffset) {
     auto page = section->loadPage(pageNumber + pageOffset);
     if (!page) break;
-    if (pageOffset == 0 && initialX >= 0 && CLIPPINGS.hasClippings()) {
-      RenderLock lock;
-      const int clippingIndex = clippingAtPoint(*page, initialX, initialY);
+    if (pageOffset == 0 && initialX >= 0 &&
+        CLIPPINGS.hasClippingOnPage(spineIndex, static_cast<uint16_t>(pageNumber))) {
+      int clippingIndex = -1;
+      {
+        RenderLock lock;
+        clippingIndex = clippingAtPoint(*page, initialX, initialY);
+      }
       if (clippingIndex >= 0) {
-        const bool removed = CLIPPINGS.removeClippingAt(static_cast<size_t>(clippingIndex));
-        if (!removed) LOG_ERR("CLIP", "Failed to delete highlighted clipping %d", clippingIndex);
-        clippingMessage = removed ? StrId::STR_CLIPPING_REMOVED : StrId::STR_CLIPPING_DELETE_FAILED;
-        showClippingMessage = true;
-        clippingMessageTime = millis();
-        requestUpdate();
-        return;
+        auto detail = makeUniqueNoThrow<EpubReaderClippingDetailActivity>(renderer, mappedInput,
+                                                                          static_cast<size_t>(clippingIndex));
+        if (detail) {
+          startActivityForResult(std::move(detail), [this](const ActivityResult& result) {
+            if (!result.isCancelled) {
+              if (const auto* progress = std::get_if<ProgressChangeResult>(&result.data)) {
+                applyProgressChange(*progress);
+                return;
+              }
+            }
+            requestUpdate();
+          });
+          return;
+        }
       }
     }
     pages.push_back(std::move(page));
@@ -579,13 +603,8 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
     const auto addResult = CLIPPINGS.addClipping(
         spineIndex, startPage, endPage, pageCount, clipping.startWordIndex, clipping.endWordIndex, clipping.wordCount,
         chapterTitle.c_str(), paragraphIndex, clipping.text, layoutSignature, clipping.startOffset, clipping.endOffset);
-    bool exported = false;
-    if (addResult == ClippingStore::AddResult::Added) {
-      exported = ClippingsManager::saveClipping(bookTitle, author, chapterTitle, startPage + 1, clipping.text);
-    }
     clippingMessage = addResult == ClippingStore::AddResult::LimitReached ? StrId::STR_CLIPPING_LIMIT_REACHED
-                      : exported                                          ? StrId::STR_CLIPPING_SAVED
-                      : addResult == ClippingStore::AddResult::Added      ? StrId::STR_CLIPPING_EXPORT_FAILED
+                      : addResult == ClippingStore::AddResult::Added      ? StrId::STR_CLIPPING_SAVED
                                                                           : StrId::STR_CLIPPING_FAILED;
     showClippingMessage = true;
     clippingMessageTime = millis();
@@ -939,6 +958,50 @@ void EpubReaderActivity::loop() {
         openImageViewer(*hit);
         haptic_feedback::touchAction();
         return;
+      }
+      if (CLIPPINGS.hasClippings() && section) {
+        auto page = section->loadPage(section->currentPage);
+        if (page) {
+          int clippingIndex = -1;
+          {
+            RenderLock lock;
+            clippingIndex = clippingAtPoint(*page, touchX, touchY);
+          }
+          if (clippingIndex >= 0) {
+            auto detail = makeUniqueNoThrow<EpubReaderClippingDetailActivity>(renderer, mappedInput,
+                                                                              static_cast<size_t>(clippingIndex));
+            if (detail) {
+              startActivityForResult(std::move(detail), [this](const ActivityResult& result) {
+                if (!result.isCancelled) {
+                  if (const auto* progress = std::get_if<ProgressChangeResult>(&result.data)) {
+                    applyProgressChange(*progress);
+                    return;
+                  }
+                }
+                requestUpdate();
+              });
+              return;
+            }
+          }
+        }
+      }
+      // Preserve center-tap menu behavior: wasScreenTapped() was consumed above.
+      if (SETTINGS.showReaderMenu == CrossPointSettings::READER_MENU_TAP) {
+        const int width = renderer.getScreenWidth();
+        const int height = renderer.getScreenHeight();
+        const int zoneWidth = width / 3;
+        const int zoneHeight = height / 3;
+        if (touchX >= zoneWidth && touchX < width - zoneWidth && touchY >= zoneHeight && touchY < height - zoneHeight) {
+          haptic_feedback::touchAction();
+          if (usesToolbarMenu() && section) {
+            pendingTurns.clear();
+            pendingManualTurnTouch = false;
+            openOverlay(Overlay::Toolbar);
+          } else {
+            openReaderMenu();
+          }
+          return;
+        }
       }
     }
   }
