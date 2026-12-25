@@ -17,6 +17,7 @@
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/ReadFileToBuffer.h"
 
 namespace {
 bool endsWithMd(const std::string& name) {
@@ -76,7 +77,7 @@ void NotesActivity::loadSettings() {
   notesFont = NotesFont::Handwriting;
   if (!Storage.exists(kNotesSettingsPath)) return;
   char buf[256];
-  const size_t n = Storage.readFileToBuffer(kNotesSettingsPath, buf, sizeof(buf) - 1);
+  const size_t n = readFileToBuffer(kNotesSettingsPath, buf, sizeof(buf) - 1);
   if (n == 0) return;
   buf[n] = '\0';
   JsonDocument doc;

@@ -31,6 +31,9 @@ constexpr int16_t TITLE_ROW_SIDE_INSET = 6;
 constexpr int TITLE_ROW_TEXT_PADDING = 14;
 constexpr int TITLE_ROW_VPADDING = 2;
 constexpr int TITLE_LIST_FONT_ID = UI_10_FONT_ID;
+// The slot height from the last Home visit, so the first draw of the next one
+// already has the cover paths instead of drawing twice.
+int rememberedThumbHeight = 0;
 }  // namespace
 
 CoverGridHomeUi::CoverGridHomeUi(GfxRenderer& renderer, const bool titlesOnly)
@@ -40,9 +43,9 @@ CoverGridHomeUi::CoverGridHomeUi(GfxRenderer& renderer, const bool titlesOnly)
       titlesOnly(titlesOnly),
       titleSlots(std::clamp(SETTINGS.getHomeTitleListBookCount(), 1, MAX_TITLE_BOOKS)) {}
 
-void CoverGridHomeUi::begin(const std::vector<RecentBook>& recent, bool opds, bool continuing) {
+void CoverGridHomeUi::begin(const std::vector<RecentBook>& recent, const SlotTab slot, bool continuing) {
   books = &recent;
-  hasOpds = opds;
+  slotTab = slot;
   hasContinueReading = continuing;
   if (titlesOnly) {
     titleSlots = std::clamp(SETTINGS.getHomeTitleListBookCount(), 1, MAX_TITLE_BOOKS);
@@ -53,6 +56,7 @@ void CoverGridHomeUi::begin(const std::vector<RecentBook>& recent, bool opds, bo
   resetUi();
   app.on(SELECT, &CoverGridHomeUi::onAction, this);
   app.setScreen(&CoverGridHomeUi::screenFn, this);
+  thumbHeight = rememberedThumbHeight;
   refreshCoverPaths();
   const auto latest = std::find_if(books->begin(), books->end(), [](const RecentBook& book) { return book.latest; });
   progress = -1;
@@ -88,6 +92,7 @@ void CoverGridHomeUi::noteThumbHeight(int slotHeight) {
   const int height = std::max(1, slotHeight + 8);
   if (thumbHeight != height) {
     thumbHeight = height;
+    rememberedThumbHeight = height;
     thumbHeightChanged = true;
     refreshCoverPaths();
   }
@@ -423,21 +428,15 @@ bool CoverGridHomeUi::paintTitleRow(fui::DrawTarget& target, fui::Rect rect, con
 }
 
 void CoverGridHomeUi::drawTabs(UiScreen& screen, fui::Rect rect) {
-  // Games is an easter egg (swipe), so no tab icon for it. Menu indices:
-  // no slot:   [Browse, Library, Transfer, Games, Settings] -> show 0,1,2,4
-  // with slot: [Browse, Library, Slot,    Transfer, Games, Settings] -> show 0,1,2,3,5
-  static constexpr const uint8_t* ICONS_WITH_SLOT[] = {FolderIcon, LibraryIcon, BlocksIcon, TransferIcon, Settings2Icon};
-  static constexpr const uint8_t* ICONS_NO_SLOT[] = {FolderIcon, LibraryIcon, TransferIcon, Settings2Icon};
-  static constexpr int MENU_WITH_SLOT[] = {0, 1, 2, 3, 5};
-  static constexpr int MENU_NO_SLOT[] = {0, 1, 2, 4};
-  const bool withSlot = hasOpds;
-  const int count = withSlot ? 5 : 4;
-  const int* menuIndices = withSlot ? MENU_WITH_SLOT : MENU_NO_SLOT;
-  const uint8_t* const* icons = withSlot ? &ICONS_WITH_SLOT[0] : &ICONS_NO_SLOT[0];
-  const int base = static_cast<int>(books->size());
-  for (int i = 0; i < count; ++i) {
-    auto& tab = tabItems[i];
-    tab.value = base + menuIndices[i];
+  static constexpr const uint8_t* ICONS[] = {FolderIcon, LibraryIcon, BlocksIcon, TransferIcon, Settings2Icon};
+  // Games sits before Settings in the menu but has no tab: it opens by swipe.
+  constexpr int SETTINGS_ICON = 4;
+  int count = 0;
+  for (int i = 0; i <= SETTINGS_ICON; ++i) {
+    if (i == 2 && slotTab == SlotTab::NONE) continue;
+    auto& tab = tabItems[count];
+    tab.value = static_cast<int>(books->size()) + count + (i == SETTINGS_ICON ? 1 : 0);
+    ++count;
     tab.selected = selected == tab.value;
     tab.label = nullptr;
   }
@@ -450,21 +449,11 @@ void CoverGridHomeUi::drawTabs(UiScreen& screen, fui::Rect rect) {
   tabs.iconPainterUserData = this;
   tabs.iconPainter = [](fui::DrawTarget&, fui::Rect iconRect, const fui::TabItem& tab, uint8_t, void* user) {
     const auto& self = *static_cast<CoverGridHomeUi*>(user);
-    static constexpr const uint8_t* ICONS_WITH_SLOT[] = {FolderIcon, LibraryIcon, BlocksIcon, TransferIcon, Settings2Icon};
-    static constexpr const uint8_t* ICONS_NO_SLOT[] = {FolderIcon, LibraryIcon, TransferIcon, Settings2Icon};
-    static constexpr int MENU_WITH_SLOT[] = {0, 1, 2, 3, 5};
-    static constexpr int MENU_NO_SLOT[] = {0, 1, 2, 4};
-    const bool withSlot = self.hasOpds;
-    const int count = withSlot ? 5 : 4;
-    const int* menuIndices = withSlot ? MENU_WITH_SLOT : MENU_NO_SLOT;
-    const uint8_t* const* icons = withSlot ? &ICONS_WITH_SLOT[0] : &ICONS_NO_SLOT[0];
-    const int menuIndex = tab.value - static_cast<int>(self.books->size());
-    for (int i = 0; i < count; ++i) {
-      if (menuIndices[i] == menuIndex) {
-        self.renderer.drawIcon(icons[i], iconRect.x, iconRect.y, iconRect.width);
-        break;
-      }
-    }
+    int icon = tab.value - static_cast<int>(self.books->size());
+    if (self.slotTab == SlotTab::NONE && icon >= 2) ++icon;
+    if (icon > SETTINGS_ICON) icon = SETTINGS_ICON;
+    const uint8_t* bitmap = icon == 2 && self.slotTab == SlotTab::OPDS ? BookIcon : ICONS[icon];
+    self.renderer.drawIcon(bitmap, iconRect.x, iconRect.y, iconRect.width);
     return true;
   };
   // No pill fill; the underline marks the selected tab.

@@ -28,6 +28,7 @@
 #include "components/icons/snake_icon.h"
 #include "components/icons/sudoku_icon.h"
 #include "fontIds.h"
+#include "util/ReadFileToBuffer.h"
 
 namespace {
 constexpr char kPrefsPath[] = "/.crosspoint/games_hub.json";
@@ -93,7 +94,7 @@ void GamesActivity::loadPrefs() {
   if (!Storage.exists(kPrefsPath)) return;
   std::unique_ptr<char[]> buf(new (std::nothrow) char[2048]);
   if (!buf) return;
-  const size_t n = Storage.readFileToBuffer(kPrefsPath, buf.get(), 2047);
+  const size_t n = readFileToBuffer(kPrefsPath, buf.get(), 2047);
   if (n == 0) return;
   buf[n] = '\0';
   JsonDocument doc;

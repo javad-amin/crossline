@@ -21,10 +21,13 @@ class CoverGridHomeUi final : public UiAppHost {
   static constexpr int MAX_BOOKS = 1 + GRID_COLUMNS * GRID_ROWS;
   static constexpr int MAX_TITLE_BOOKS = 10;
   static_assert(MAX_BOOKS <= HomeCoverCache::MAX_COVERS);
+  // What the third tab opens; NONE hides it.
+  enum class SlotTab : uint8_t { NONE, PLUGINS, OPDS };
+
   CoverGridHomeUi(GfxRenderer& renderer, bool titlesOnly);
   bool isTitlesOnly() const { return titlesOnly; }
   int maxBooks() const { return titlesOnly ? titleSlots : MAX_BOOKS; }
-  void begin(const std::vector<RecentBook>& books, bool hasOpds, bool hasContinueReading);
+  void begin(const std::vector<RecentBook>& books, SlotTab slotTab, bool hasContinueReading);
   void refreshCoverPaths();
   void setSelection(int selection) { selected = selection; }
   int selectedAction(const MappedInputManager& input);
@@ -61,7 +64,7 @@ class CoverGridHomeUi final : public UiAppHost {
   int pending = -1;
   bool lastLongPress = false;
   int progress = -1;
-  bool hasOpds = false;
+  SlotTab slotTab = SlotTab::NONE;
   bool hasContinueReading = false;
   bool titlesOnly = false;
   int titleSlots = MAX_TITLE_BOOKS;

@@ -13,6 +13,7 @@
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/ReadFileToBuffer.h"
 
 namespace {
 int fileOf(int sq) { return sq & 7; }
@@ -79,7 +80,7 @@ void ChessActivity::onExit() {
 
 void ChessActivity::loadSettings() {
   char buf[64] = {};
-  if (Storage.readFileToBuffer(kSettingsPath, buf, sizeof(buf)) == 0) return;
+  if (readFileToBuffer(kSettingsPath, buf, sizeof(buf)) == 0) return;
   int v = 0, m = 0, lvl = chess::kDefaultLevel, hw = 1, hints = 1;
   if (sscanf(buf, "%d %d %d %d %d", &v, &m, &lvl, &hw, &hints) >= 5 && v == kSaveVersion) {
     if (m >= 0 && m <= 2) mode = static_cast<Mode>(m);
@@ -100,7 +101,7 @@ bool ChessActivity::loadGame() {
   if (!Storage.exists(kSavePath)) return false;
   std::unique_ptr<char[]> buffer(new (std::nothrow) char[2048]);
   if (!buffer) return false;
-  const size_t read = Storage.readFileToBuffer(kSavePath, buffer.get(), 2047);
+  const size_t read = readFileToBuffer(kSavePath, buffer.get(), 2047);
   if (read == 0) return false;
   buffer[read] = '\0';
   char* cur = buffer.get();

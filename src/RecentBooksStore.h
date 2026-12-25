@@ -15,8 +15,6 @@ struct RecentBook {
   bool random = false;
   int progressPercent = -1;
   bool progressLoaded = false;
-
-  bool operator==(const RecentBook& other) const { return path == other.path; }
 };
 
 class RecentBooksStore : public PersistableStore<RecentBooksStore> {
