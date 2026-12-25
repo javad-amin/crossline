@@ -29,6 +29,7 @@
 
 #include "../../util/BookmarkFile.h"
 #include "BookFontSystem.h"
+#include "BookSearchActivity.h"
 #include "BookmarkEntry.h"
 #include "BookmarkJump.h"
 #include "ChapterBuildGate.h"
@@ -61,8 +62,10 @@
 #include "SdCardFont.h"
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
+#include "StarredBooksStore.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/settings/TextSettingsActivity.h"
+#include "activities/util/KeyboardEntryActivity.h"
 #include "clippings/ClippingText.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -222,6 +225,7 @@ void moveFinishedBookToReadFolder(const std::string& srcPath, const std::string&
   }
 
   RECENT_BOOKS.updatePath(srcPath, dstPath, oldCachePath, cacheMoved ? newCachePath : oldCachePath);
+  STARRED_BOOKS.updatePath(srcPath, dstPath);
   syncEngine::sleepBookMoved(srcPath, dstPath);
   if (APP_STATE.openEpubPath == srcPath) {
     APP_STATE.openEpubPath = dstPath;
@@ -795,6 +799,34 @@ void EpubReaderActivity::openFootnoteSelect(const bool reopenMenuOnCancel) {
     const auto& footnoteResult = std::get<FootnoteResult>(result.data);
     navigateToHref(footnoteResult.href, true);
     requestUpdate();
+  });
+}
+
+void EpubReaderActivity::openSearch() {
+  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_BOOK_SEARCH), lastSearch, 48);
+  if (!keyboard) {
+    LOG_ERR("FIND", "OOM: search keyboard");
+    return;
+  }
+  startActivityForResult(std::move(keyboard), [this](const ActivityResult& result) {
+    requestUpdate();
+    if (result.isCancelled) return;
+    lastSearch = std::get<KeyboardResult>(result.data).text;
+    if (lastSearch.empty()) return;
+    auto search = makeUniqueNoThrow<BookSearchActivity>(renderer, mappedInput, epub, lastSearch);
+    if (!search) {
+      LOG_ERR("FIND", "OOM: book search");
+      return;
+    }
+    startActivityForResult(std::move(search), [this](const ActivityResult& found) {
+      if (!found.isCancelled) {
+        if (const auto* place = std::get_if<ProgressChangeResult>(&found.data)) {
+          applyProgressChange(*place);
+          return;
+        }
+      }
+      requestUpdate();
+    });
   });
 }
 
@@ -1434,6 +1466,10 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
             section.reset();
             requestUpdate();
           });
+      break;
+    }
+    case EpubReaderMenuActivity::MenuAction::SEARCH: {
+      openSearch();
       break;
     }
     case EpubReaderMenuActivity::MenuAction::FOOTNOTES: {

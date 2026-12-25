@@ -262,6 +262,8 @@ class EpubReaderActivity final : public ReaderActivity {
                           ClipSelectionActivity::Mode mode = ClipSelectionActivity::Mode::Clip);
   int clippingAtPoint(const Page& page, int x, int y) const;
   void openClippings();
+  void openSearch();
+  std::string lastSearch;
   const ImageHit* imageAtPoint(int x, int y) const;
   void openImageViewer(const ImageHit& hit);
   void applyProgressChange(const ProgressChangeResult& progress);

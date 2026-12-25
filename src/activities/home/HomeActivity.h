@@ -107,7 +107,13 @@ class HomeActivity final : public Activity {
   void fillCoverGridFromLibrary();
   void resolveGridCoverPaths();
   void loadGridCover(RecentBook& book, int height, bool& showingLoading, Rect& popupRect);
-  void promptPinBook(int index);
+  void showBookOptions(int index);
+  void togglePin(const RecentBook& book, int index);
+  void hideBook(const RecentBook& book, int index);
+  void toggleStar(const RecentBook& book);
+  void openStats(const RecentBook& book);
+  void reloadBooks();
+  void showBookError(StrId message);
   void openChapterSelector(const RecentBook& book);
 
  public:

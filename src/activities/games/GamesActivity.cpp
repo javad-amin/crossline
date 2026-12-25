@@ -10,6 +10,8 @@
 #include "../apps/CalculatorActivity.h"
 #include "../apps/ClippingsActivity.h"
 #include "../apps/NotesActivity.h"
+#include "../apps/ReadingStatsActivity.h"
+#include "../apps/WordListActivity.h"
 #include "ConnectFourActivity.h"
 #include "MinesweeperActivity.h"
 #include "SudokuActivity.h"
@@ -19,10 +21,14 @@
 #include "components/icons/sudoku_icon.h"
 #include "fontIds.h"
 
+namespace {
+constexpr int SECTION_GAP = 12;
+constexpr int MIN_ROW_GAP = 4;
+constexpr int MAX_ROW_GAP = 14;
+}  // namespace
+
 const GamesActivity::Item GamesActivity::kApps[] = {
-    {"calculator", "Calculator"},
-    {"notes", "Notes"},
-    {"clippings", nullptr},
+    {"calculator", "Calculator"}, {"notes", "Notes"}, {"clippings", nullptr}, {"words", nullptr}, {"stats", nullptr},
 };
 const GamesActivity::Item GamesActivity::kGames[] = {
     {"connectfour", nullptr},
@@ -46,6 +52,30 @@ void GamesActivity::rebuildItems() {
   for (int i = 0; i < kGameCount; ++i) gameItems.push_back(i);
   selectedSection = appItems.empty() && !gameItems.empty() ? 1 : 0;
   selectedIndex = 0;
+}
+
+GamesActivity::Layout GamesActivity::layout() const {
+  UITheme& theme = UITheme::getInstance();
+  const Rect header = theme.getHeaderRect(renderer);
+  const Rect safe = theme.getScreenSafeArea(renderer, true, false);
+  Layout layout{};
+  layout.top = header.y + header.height + 8;
+  layout.sectionHeight = renderer.getLineHeight(UI_10_FONT_ID) + 10;
+  layout.rowHeight = std::max(40, renderer.getLineHeight(UI_12_FONT_ID) + 14);
+  // Rows move closer together if the screen is too short for the full gap.
+  const int bottom = safe.y + safe.height - theme.getMetrics().buttonHintsHeight;
+  const int spare = bottom - layout.top - 2 * layout.sectionHeight - SECTION_GAP - totalVisible() * layout.rowHeight;
+  layout.rowGap = std::clamp(spare / std::max(1, totalVisible()), MIN_ROW_GAP, MAX_ROW_GAP);
+  return layout;
+}
+
+int GamesActivity::sectionTop(const Layout& layout, const int section) const {
+  if (section == 0) return layout.top;
+  return rowTop(layout, 0, static_cast<int>(appItems.size())) + SECTION_GAP;
+}
+
+int GamesActivity::rowTop(const Layout& layout, const int section, const int index) const {
+  return sectionTop(layout, section) + layout.sectionHeight + index * (layout.rowHeight + layout.rowGap);
 }
 
 int GamesActivity::totalVisible() const { return static_cast<int>(appItems.size() + gameItems.size()); }
@@ -86,6 +116,12 @@ void GamesActivity::openSelected() {
         startActivityForResult(std::move(a), [this](const ActivityResult&) { requestUpdate(); });
     } else if (std::string(item.id) == "clippings") {
       if (auto a = makeUniqueNoThrow<ClippingsActivity>(renderer, mappedInput))
+        startActivityForResult(std::move(a), [this](const ActivityResult&) { requestUpdate(); });
+    } else if (std::string(item.id) == "words") {
+      if (auto a = makeUniqueNoThrow<WordListActivity>(renderer, mappedInput))
+        startActivityForResult(std::move(a), [this](const ActivityResult&) { requestUpdate(); });
+    } else if (std::string(item.id) == "stats") {
+      if (auto a = makeUniqueNoThrow<ReadingStatsActivity>(renderer, mappedInput))
         startActivityForResult(std::move(a), [this](const ActivityResult&) { requestUpdate(); });
     }
   } else {
@@ -131,27 +167,13 @@ void GamesActivity::loop() {
 
   int tx = 0, ty = 0;
   if (mappedInput.wasScreenTapped(tx, ty)) {
-    const Rect header = UITheme::getInstance().getHeaderRect(renderer);
-    const int top = header.y + header.height + 8;
-    const int rowH = std::max(44, renderer.getLineHeight(UI_12_FONT_ID) + 18);
-    const int sectionH = renderer.getLineHeight(UI_10_FONT_ID) + 10;
-    const int appCount = static_cast<int>(appItems.size());
-    int y = top;
-    y += sectionH;
-    for (int i = 0; i < appCount; ++i, y += rowH) {
-      if (ty >= y && ty < y + rowH) {
-        selectedSection = 0;
-        selectedIndex = i;
-        openSelected();
-        return;
-      }
-    }
-    y += 12;
-    y += sectionH;
-    const int gameCount = static_cast<int>(gameItems.size());
-    for (int i = 0; i < gameCount; ++i, y += rowH) {
-      if (ty >= y && ty < y + rowH) {
-        selectedSection = 1;
+    const Layout rows = layout();
+    const int counts[] = {static_cast<int>(appItems.size()), static_cast<int>(gameItems.size())};
+    for (int section = 0; section < 2; ++section) {
+      for (int i = 0; i < counts[section]; ++i) {
+        const int y = rowTop(rows, section, i);
+        if (ty < y || ty >= y + rows.rowHeight) continue;
+        selectedSection = section;
         selectedIndex = i;
         openSelected();
         return;
@@ -171,25 +193,21 @@ void GamesActivity::render(RenderLock&&) {
   const int margin = std::max(16, metrics.contentSidePadding);
   const int rowX = safe.x + margin;
   const int rowW = safe.width - margin * 2;
-  const int rowH = std::max(44, renderer.getLineHeight(UI_12_FONT_ID) + 18);
-  const int sectionH = renderer.getLineHeight(UI_10_FONT_ID) + 10;
-  int y = header.y + header.height + 8;
+  const Layout rows = layout();
 
   // Rounded, bordered rows matching the home list style. Selected rows fill
   // LightGray (as the Lyra menu / home list do); text stays black.
   const int rowRadius = std::max(6, metrics.listRowRadius);
-  const int rowBoxH = rowH - 4;
   const int textLineH = renderer.getLineHeight(UI_12_FONT_ID);
   auto drawRow = [&](int rowY, const char* name, bool selected) {
-    renderer.fillRoundedRect(rowX, rowY, rowW, rowBoxH, rowRadius, selected ? Color::LightGray : Color::White);
-    renderer.drawRoundedRect(rowX, rowY, rowW, rowBoxH, 1, rowRadius, true);
-    const int textY = rowY + (rowBoxH - textLineH) / 2;
+    renderer.fillRoundedRect(rowX, rowY, rowW, rows.rowHeight, rowRadius, selected ? Color::LightGray : Color::White);
+    renderer.drawRoundedRect(rowX, rowY, rowW, rows.rowHeight, 1, rowRadius, true);
+    const int textY = rowY + (rows.rowHeight - textLineH) / 2;
     renderer.drawText(UI_12_FONT_ID, rowX + 12, textY, name, true);
   };
 
   // Apps section
-  renderer.drawText(UI_10_FONT_ID, rowX, y, tr(STR_APPS), true);
-  y += sectionH;
+  renderer.drawText(UI_10_FONT_ID, rowX, sectionTop(rows, 0), tr(STR_APPS), true);
   for (int i = 0; i < static_cast<int>(appItems.size()); ++i) {
     const bool selected = selectedSection == 0 && selectedIndex == i;
     const auto& item = appItem(i);
@@ -198,14 +216,15 @@ void GamesActivity::render(RenderLock&&) {
       name = tr(STR_CALCULATOR);
     else if (std::string(item.id) == "notes")
       name = tr(STR_NOTES);
-    drawRow(y, name, selected);
-    y += rowH;
+    else if (std::string(item.id) == "words")
+      name = tr(STR_MY_WORDS);
+    else if (std::string(item.id) == "stats")
+      name = tr(STR_READING_STATS);
+    drawRow(rowTop(rows, 0, i), name, selected);
   }
 
-  y += 12;
   // Games section
-  renderer.drawText(UI_10_FONT_ID, rowX, y, tr(STR_GAMES), true);
-  y += sectionH;
+  renderer.drawText(UI_10_FONT_ID, rowX, sectionTop(rows, 1), tr(STR_GAMES), true);
   for (int i = 0; i < static_cast<int>(gameItems.size()); ++i) {
     const bool selected = selectedSection == 1 && selectedIndex == i;
     const auto& item = gameItem(i);
@@ -216,8 +235,7 @@ void GamesActivity::render(RenderLock&&) {
       name = tr(STR_MINESWEEPER);
     else if (std::string(item.id) == "sudoku")
       name = tr(STR_SUDOKU);
-    drawRow(y, name, selected);
-    y += rowH;
+    drawRow(rowTop(rows, 1, i), name, selected);
   }
 
   const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));

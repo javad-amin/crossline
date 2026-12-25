@@ -2,14 +2,14 @@
 
 Crossline is a personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader), based on CrossPoint 2.1.0. It keeps CrossPoint's features, except where noted below, and adds the ones in this section. The rest of this README is CrossPoint's own.
 
-> **Installing and updating**: the installer and release links further down give you CrossPoint, not Crossline. The update check on the device also looks at CrossPoint releases, so installing an update from there replaces Crossline. To get Crossline, [build and flash it from this repository](#building-crossline).
+> **Installing and updating**: the installer and release links further down give you CrossPoint, not Crossline. To get Crossline, use a file from [Crossline releases](https://github.com/javad-amin/crossline/releases) or [build it yourself](#building-crossline). After that, **Check for Updates** on the device installs new Crossline releases. Version 2.1.0 and older still look at CrossPoint releases, so do not update from the device on those.
 
 ## What Crossline adds
 
 ### Home
 
 - **Title List theme**: a list of recent books with title, author and reading progress. It is the default theme, and needs a device with PSRAM.
-- **Book options**: hold a book in the Title List to pin it (up to 10 books), hide it from Home without deleting the file, or open it at a chapter (EPUB and XTC).
+- **Book options**: hold a book in the Title List to pin it (up to 10 books), star it, see its reading stats, hide it from Home without deleting the file, or open it at a chapter (EPUB and XTC).
 - **Title List settings**: show 1 to 10 books (**Home Books**), swap one row for a random book from the library (**Random Home Book**), or show a faded copy of the last sleep image behind the list (**Home Background**).
 - **Shortcuts**: Home and Sleep buttons in the control center, and Home as an option for the power button.
 
@@ -18,24 +18,28 @@ Crossline is a personal fork of [CrossPoint Reader](https://github.com/crosspoin
 - **Recent** shows only the books you opened. Turn off **Hide New Files in Recent** to list the rest below them.
 - **New** tab with the last 30 books added.
 - **A-Z button** in the Title and Author tabs: narrow the list with large letter keys, including Arabic letters.
+- **Starred books**: hold a book in any tab, or in the Title List on Home, and choose **Star** to save it for later. The tab with the star icon lists these books.
 - Titles sort without a leading "The", so "The Hobbit" is under H.
 
 ### Reading
 
 - **Text settings per book**: font, size, spacing, margins and the other text settings are saved for each book. This does not apply to XTC books.
+- **Search in Book**: find a word or phrase in the whole book, and tap a result to go to its page. Case and accents do not matter. It is in the reader menu, for EPUB, TXT and Markdown books.
 - **Image viewer**: tap an image in an EPUB to open it, zoom, and drag to move around.
 - **Notes on clippings**: tap a highlight to read it, add a note, go to the passage, or delete it.
 - **Bookmark shortcuts**: set the long-press action to **Bookmark Navigation** to toggle a bookmark with previous page and jump to the latest one with next page. **Latest bookmark** is also in the reader menu.
 - **Dictionary**: swipe to change page in a definition or to go back.
 - **More font sizes**: 6 to 24 pt for TTF and OTF fonts.
-- **Image pages** on UC8279 screens, except the X3, no longer force a full refresh on the next page.
+- **Image pages** on UC8279 screens, except the X3, appear in one step, without an outline or a dark flash first, and no longer force a full refresh on the next page.
 
 ### Apps and games
 
 Open them from the Home menu, or swipe left on Home.
 
 - **Notes**: notes and checklists, saved as `.md` files in `/.crosspoint/notes`.
-- **Clippings**: the clippings from all your books in one place.
+- **Clippings**: the clippings from all your books in one place. **Export to SD Card** writes them, with your notes, to one Markdown file per book in the `Clippings` folder. The next export replaces these files, so copy a file before you edit it.
+- **My Words**: the words you looked up in the dictionary, with their definitions. Turn on **Save Vocabulary Lookups** at the top of the app to start the list.
+- **Reading Stats**: reading time for today and the last 7 days, your streak, and the time per book with an estimate of the time left. Hold a book on Home or in the Library to see only that book. It includes the reading time that CrossPoint 2.1.0 and newer already saved on the SD card.
 - **Calculator**
 - **Sudoku** and **Minesweeper**, each with four difficulty levels, and **Connect Four** for two players. Games are saved so you can continue later.
 
@@ -52,7 +56,7 @@ Open them from the Home menu, or swipe left on Home.
 
 ### Different from CrossPoint
 
-- Clippings are not exported to `My Clippings.txt`.
+- Clippings are not added to `My Clippings.txt`. Use the export in the Clippings app.
 
 ## Building Crossline
 
@@ -65,6 +69,14 @@ pio run -e x4pro-gh_release -t upload
 ```
 
 Replace `x4pro-gh_release` with the environment for your device from `platformio.ini`.
+
+## Releasing Crossline
+
+Versions are the CrossPoint version plus a Crossline release number, such as `2.1.0.1`.
+
+1. Set `version` under `[crosspoint]` in `platformio.ini`, and merge it to `stable`.
+2. Publish a GitHub release from `stable` with the same version as its tag. Do not mark it as a pre-release.
+3. The **Compile Release** workflow builds the firmware and adds the files to the release. Devices find the update when the files are there.
 
 # CrossPoint Reader
 

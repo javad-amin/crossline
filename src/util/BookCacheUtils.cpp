@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "ClippingStore.h"
+#include "StarredBooksStore.h"
 
 namespace {
 std::string getBookCachePath(const std::string& path) {
@@ -72,6 +73,7 @@ bool removeBookFile(const std::string& path) {
   const std::string cachePath = getBookCachePath(path);
   if (!Storage.remove(path.c_str())) return false;
   sleepImageChanged(path.c_str());
+  STARRED_BOOKS.remove(path);
   if (!cachePath.empty() && Storage.exists(cachePath.c_str()) && !Storage.removeDir(cachePath.c_str())) {
     LOG_ERR("BookCache", "Failed to clear cache after deleting book: %s", cachePath.c_str());
   }

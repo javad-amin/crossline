@@ -134,6 +134,7 @@ The Library indexes up to 4,096 supported books on the SD card and shows their t
 - **New** shows the last 30 books added to the card, newest first. A book counts as added when the Library first finds it, so a copied file with an old date still appears at the top.
 - **Title** groups books by the first letter of the title. Up sorts A-Z and down sorts Z-A. A leading "The" is ignored, so "The Hobbit" is under H. Titles beginning with numbers or punctuation appear under `#`; letters from non-English scripts, including Hebrew, have their own groups.
 - **Author** groups books by author. Up sorts A-Z and down sorts Z-A.
+- The **star** tab lists the books you starred, latest first. Hold a book in any view and choose **Star** to add it.
 
 `My Clippings.txt` and `crash_report.txt` are not listed in the Library. They remain available in the file browser.
 
@@ -142,11 +143,11 @@ On a button-only device:
 - Use **Up/Down** or **Left/Right** to move one row at a time. Hold a direction to move a page at a time.
 - Press **Confirm** to open the selected book.
 - Press **Back** from the book list to focus the tabs. While the tabs are focused, press **Confirm** to switch to the next tab, hold **Confirm** to reverse the sort direction, press **Up** to open Search, or press **Down** to return to the list.
-- In the Recent view, hold **Confirm** on a book to open its options: **Open**, **Remove from Recents** (opened books only), **Delete**, and **Refresh Library**.
-- In the Title or Author views, hold **Confirm** on a book to collapse the list to its letter or author groups. The matching group remains selected. Press **Confirm** to enter a group, or **Back** to restore the exact book and position you came from.
-- While a search is active in the Title or Author views, hold **Confirm** on a book to delete it. Press **Back** to clear the search.
+- Hold **Confirm** on a book to open its options: **Open**, **Star** or **Remove Star**, **Reading Stats**, **Delete**, and, where they apply, **Remove from Recents**, **Show Groups**, and **Refresh Library**.
+- **Show Groups** collapses the Title or Author view to its letter or author groups. The matching group remains selected. Press **Confirm** to enter a group, or **Back** to restore the exact book and position you came from.
+- Press **Back** to clear a search.
 
-On a touch device, tap tabs, books, and the Search icon directly. Tap the active tab again to reverse its sort direction. Swipe up or down to scroll. Long-press a book in the Recent view to open its options. Long-press a book in a Title or Author view to collapse to the group list, then tap a group to expand it. Swipe a row sideways to reveal a delete button. Tap the refresh icon in the header of the Recent or New view to rebuild the index.
+On a touch device, tap tabs, books, and the Search icon directly. Tap the active tab again to reverse its sort direction. Swipe up or down to scroll. Long-press a book to open its options. Swipe a row sideways to reveal a delete button. Tap the refresh icon in the header of the Recent or New view to rebuild the index.
 
 In the Title or Author view, tap the **A-Z** icon beside Search to open a full screen of letters, then tap the first letter of the title or of the author's surname. Only letters that lead to a book are shown. Tap the icon again to add the next letter. **Back** removes the last letter, and the **X** icon clears them all.
 
