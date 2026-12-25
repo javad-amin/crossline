@@ -132,7 +132,7 @@ The Library indexes up to 4,096 supported books on the SD card and shows their t
 
 - **Recent** shows the books you opened most recently (up to ten). Down shows the most recently opened first; up shows the least recently opened first. With **Hide New Files in Recent** turned off, the rest of the library follows, ordered by when each book was added. The setting applies only while no search is active; search results include books you have not opened.
 - **New** shows the last 30 books added to the card, newest first. A book counts as added when the Library first finds it, so a copied file with an old date still appears at the top.
-- **Title** groups books by the first letter of the title. Up sorts A-Z and down sorts Z-A. Titles beginning with numbers or punctuation appear under `#`; letters from non-English scripts, including Hebrew, have their own groups.
+- **Title** groups books by the first letter of the title. Up sorts A-Z and down sorts Z-A. A leading "The" is ignored, so "The Hobbit" is under H. Titles beginning with numbers or punctuation appear under `#`; letters from non-English scripts, including Hebrew, have their own groups.
 - **Author** groups books by author. Up sorts A-Z and down sorts Z-A.
 
 `My Clippings.txt` and `crash_report.txt` are not listed in the Library. They remain available in the file browser.

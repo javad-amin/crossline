@@ -222,6 +222,13 @@ std::string fold(const std::string_view text) {
   return out;
 }
 
+std::string foldTitle(const std::string_view title) {
+  constexpr std::string_view ARTICLE = "the ";
+  std::string folded = fold(title);
+  if (folded.compare(0, ARTICLE.size(), ARTICLE) != 0) return folded;
+  return folded.substr(ARTICLE.size()) + " the";
+}
+
 uint32_t foldedGroupInitial(const std::string_view folded) {
   if (folded.empty()) return 0;
   const auto* cursor = reinterpret_cast<const unsigned char*>(folded.data());

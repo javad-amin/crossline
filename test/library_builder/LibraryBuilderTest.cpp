@@ -543,6 +543,39 @@ TEST_F(LibraryBuilderTest, IndexWithoutArrivalRanksIsRenumberedByFileTime) {
   EXPECT_EQ(pathAt(index, SortOrder::RecentAsc, 3), "/d.epub");
 }
 
+TEST_F(LibraryBuilderTest, StaleFoldRebuildsTheTitleOrderWithoutParsingBooks) {
+  fake::add("/x.epub", "book x");
+  fake::add("/y.epub", "a book y");
+  bookMetadata["/x.epub"] = {"The Aardvark", "Jane Austen", true};
+  bookMetadata["/y.epub"] = {"Zebra", "Jane Austen", true};
+  initial();
+  auto& bytes = fake::files[INDEX]->bytes;
+  bytes[offsetof(ClixHeader, foldVersion)] = 5;
+  // The older fold filed the title under T.
+  const char oldFold[] = "the aardvark";
+  ClixHeader header{};
+  memcpy(&header, bytes.data(), sizeof(header));
+  for (uint16_t ordinal = 0; ordinal < header.bookCount; ordinal++) {
+    uint8_t* fold = bytes.data() + recordOffset(header, ordinal) + offsetof(ClixRecord, fold);
+    if (memcmp(fold, "aardvark the", 12) == 0) memcpy(fold, oldFold, 12);
+  }
+  fake::parses = 0;
+
+  ASSERT_TRUE(buildLibraryIndex("/", stats, true));
+
+  EXPECT_EQ(fake::parses, 0u);
+  EXPECT_TRUE(stats.indexReplaced);
+  LibraryIndexFile index;
+  ASSERT_TRUE(index.open(INDEX));
+  EXPECT_EQ(pathAt(index, SortOrder::TitleAsc, 0), "/x.epub");
+  ClixRecord record{};
+  std::string author;
+  ASSERT_TRUE(index.readRecord(0, record));
+  EXPECT_TRUE(index.readAuthor(record, author));
+  EXPECT_EQ(author, "Jane Austen");
+  EXPECT_EQ(pathAt(index, SortOrder::TitleAsc, index.bookCount() - 1), "/y.epub");
+}
+
 TEST_F(LibraryBuilderTest, AddedRemovedMovedAndRenamedBooksKeepArrivalOrder) {
   initial();
   fake::add("/c.epub");

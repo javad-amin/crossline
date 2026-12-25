@@ -327,3 +327,12 @@ TEST(LibraryPath, RootDoesNotGainASecondSeparator) {
 TEST(LibraryPath, NestedFolderGetsOneSeparator) {
   EXPECT_EQ(library::joinLibraryPath("/Books", "book.epub"), "/Books/book.epub");
 }
+
+TEST(LibraryText, TitleFoldMovesOnlyALeadingThe) {
+  EXPECT_EQ(library::foldTitle("The Hobbit"), "hobbit the");
+  EXPECT_EQ(library::foldTitle("A Tale of Two Cities"), "a tale of two cities");
+  EXPECT_EQ(library::foldTitle("Theory of Games"), "theory of games");
+  EXPECT_EQ(library::foldTitle("Beyond the Sea"), "beyond the sea");
+  EXPECT_EQ(library::foldTitle("The"), "the");
+  EXPECT_TRUE(library::matchesQuery(library::foldTitle("The Hobbit"), library::fold("the hob")));
+}
