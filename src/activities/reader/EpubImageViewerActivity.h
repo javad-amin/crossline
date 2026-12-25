@@ -4,6 +4,7 @@
 #include <HalDisplay.h>
 
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #include "activities/Activity.h"
@@ -22,7 +23,10 @@ class EpubImageViewerActivity final : public Activity {
   enum class ImageKind { Unknown, Bmp, Jpeg, Png, Other };
 
   bool ensureLoaded();
-  bool renderImage(bool fastRefresh);
+  // True if it drew only a quick version, without gray levels.
+  bool renderImage();
+  // Draws in gray levels. False if the screen does not support the mode.
+  bool drawGrayscale(const std::function<void()>& drawScene);
   void adjustZoom(int steps);
   void clampPan();
   bool handleTouch();
@@ -39,11 +43,15 @@ class EpubImageViewerActivity final : public Activity {
   int panY = 0;
 
   bool dragging = false;
+  bool moved = false;
   int lastTouchX = 0;
   int lastTouchY = 0;
 
   bool dirty = true;
   bool useFastRefresh = true;
+  bool firstDraw = true;
+  // Set by the first draw: every draw is a finished one, so there are no quick versions.
+  bool onePass = false;
   bool needsSettleRefresh = false;
   unsigned long lastInteractionMs = 0;
 

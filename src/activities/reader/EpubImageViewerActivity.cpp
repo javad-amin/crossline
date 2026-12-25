@@ -16,12 +16,19 @@
 #include <cmath>
 #include <cstdio>
 
+#include "ReaderUtils.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
 namespace {
 
 constexpr unsigned long kSettleMs = 400;
+
+// The mode of book pages: text and gray levels in one refresh, without a flash before or after it.
+bool supportsOnePass(const GfxRenderer& renderer) {
+  const auto overlay = renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Overlay);
+  return !display.isInverted() && overlay.supported() && overlay.base == HalDisplay::GrayscaleBase::Combined;
+}
 
 bool pointInRect(int x, int y, int rx, int ry, int rw, int rh) {
   return x >= rx && x < rx + rw && y >= ry && y < ry + rh;
@@ -39,9 +46,9 @@ void EpubImageViewerActivity::onEnter() {
   loaded = ensureLoaded();
   loadFailed = !loaded;
   dirty = true;
-  useFastRefresh = true;  // show quickly, then settle to quality grayscale
-  needsSettleRefresh = true;
-  lastInteractionMs = millis();
+  // The finished picture straight away; only zooming and moving draw a quick version first.
+  useFastRefresh = false;
+  firstDraw = true;
   requestUpdate();
 }
 
@@ -125,14 +132,14 @@ void EpubImageViewerActivity::clampPan() {
   }
 }
 
-bool EpubImageViewerActivity::renderImage(bool fastRefresh) {
+bool EpubImageViewerActivity::renderImage() {
+  const ReaderUtils::ReaderRefreshScope readerRefresh;
   const int sw = renderer.getScreenWidth();
   const int sh = renderer.getScreenHeight();
   const int viewH = std::max(1, sh - kZoomBtnH);
 
-  auto drawScene = [&]() {
-    renderer.clearScreen(0xFF);
-
+  // Draws over a cleared screen.
+  const auto drawScene = [&]() {
     if (loadFailed || !loaded) {
       renderer.drawCenteredText(UI_10_FONT_ID, viewH / 2, tr(STR_FILE_OPEN_FAILED), true);
     } else {
@@ -224,50 +231,64 @@ bool EpubImageViewerActivity::renderImage(bool fastRefresh) {
     }
   };
 
-  if (fastRefresh) {
+  onePass = supportsOnePass(renderer);
+  if (useFastRefresh && !onePass) {
+    renderer.clearScreen();
     drawScene();
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     return true;
   }
 
-  // Quality render: follow BmpViewer-style grayscale image display when supported.
-  // This provides 4-level grayscale on devices that support absolute/overlay grayscale.
-  const bool absoluteSupported = renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Absolute).supported();
-  const bool overlaySupported = renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Overlay).supported();
-
-  if (absoluteSupported || overlaySupported) {
-    bool absolute = absoluteSupported;
-    if (absolute) {
-      if (!renderer.displayGrayscaleBase(HalDisplay::GrayscaleMode::Absolute)) {
-        absolute = false;
-      }
-    }
-    if (!absolute) {
-      renderer.displayGrayscaleBase(HalDisplay::HALF_REFRESH);
-    }
-
-    for (const auto mode : {GfxRenderer::GRAYSCALE_LSB, GfxRenderer::GRAYSCALE_MSB}) {
-      renderer.clearScreen(absolute ? 0xFF : 0x00);
-      renderer.setRenderMode(mode);
-      drawScene();
-      if (mode == GfxRenderer::GRAYSCALE_LSB) {
-        renderer.copyGrayscaleLsbBuffers();
-      } else {
-        renderer.copyGrayscaleMsbBuffers();
-      }
-    }
-    renderer.displayGrayBuffer();
-
-    renderer.setRenderMode(GfxRenderer::BW);
-    renderer.clearScreen();
-    drawScene();
-    renderer.cleanupGrayscaleWithFrameBuffer();
-    return true;
-  }
+  if (loaded && drawGrayscale(drawScene)) return false;
 
   // Fallback: single-pass dithered render.
+  renderer.clearScreen();
   drawScene();
   renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+  return false;
+}
+
+bool EpubImageViewerActivity::drawGrayscale(const std::function<void()>& drawScene) {
+  using Mode = HalDisplay::GrayscaleMode;
+  const auto supports = [this](const Mode mode) { return renderer.grayscaleCapabilities(mode).supported(); };
+
+  // Without the one-pass mode, Direct also draws all gray levels in one refresh, but the refresh after it is a
+  // full one. So it is for the first draw only. The other modes add the gray levels to a black and white picture
+  // that is drawn first, and night mode needs that picture.
+  bool fullPlanes = false;
+  if (onePass) {
+    display.setOverlayFullTone(true);
+    renderer.clearScreen();
+    drawScene();
+    renderer.displayGrayscaleBase(Mode::Overlay, HalDisplay::FAST_REFRESH);
+  } else if (firstDraw && !display.isInverted() && supports(Mode::Direct)) {
+    fullPlanes = renderer.displayGrayscaleBase(Mode::Direct);
+  }
+  if (!onePass && !fullPlanes) {
+    if (!supports(Mode::Absolute) && !supports(Mode::Overlay)) return false;
+    renderer.clearScreen();
+    drawScene();
+    fullPlanes = supports(Mode::Absolute) && renderer.displayGrayscaleBase(Mode::Absolute);
+    if (!fullPlanes) renderer.displayGrayscaleBase(HalDisplay::HALF_REFRESH);
+  }
+
+  for (const auto plane : {GfxRenderer::GRAYSCALE_LSB, GfxRenderer::GRAYSCALE_MSB}) {
+    renderer.clearScreen(fullPlanes ? 0xFF : 0x00);
+    renderer.setRenderMode(plane);
+    drawScene();
+    if (plane == GfxRenderer::GRAYSCALE_LSB) {
+      renderer.copyGrayscaleLsbBuffers();
+    } else {
+      renderer.copyGrayscaleMsbBuffers();
+    }
+  }
+  renderer.displayGrayBuffer();
+  display.setOverlayFullTone(false);
+
+  renderer.setRenderMode(GfxRenderer::BW);
+  renderer.clearScreen();
+  drawScene();
+  renderer.cleanupGrayscaleWithFrameBuffer();
   return true;
 }
 
@@ -379,6 +400,11 @@ bool EpubImageViewerActivity::handleTouch() {
         clampPan();
         lastTouchX = px;
         lastTouchY = py;
+        // A finished draw is too slow to follow the finger, so the picture moves on release.
+        if (onePass) {
+          moved = true;
+          return true;
+        }
         dirty = true;
         useFastRefresh = true;
         needsSettleRefresh = true;
@@ -393,6 +419,13 @@ bool EpubImageViewerActivity::handleTouch() {
   if (mappedInput.wasScreenTouchReleased()) {
     if (dragging) {
       dragging = false;
+      if (onePass) {
+        if (!moved) return true;
+        moved = false;
+        dirty = true;
+        requestUpdate();
+        return true;
+      }
       needsSettleRefresh = true;
       lastInteractionMs = millis();
       requestUpdate();
@@ -453,11 +486,12 @@ void EpubImageViewerActivity::loop() {
 
 void EpubImageViewerActivity::render(RenderLock&&) {
   if (!dirty) return;
-  const bool fast = useFastRefresh;
-  renderImage(fast);
+  // Cleared first: a touch during the draw asks for another one.
   dirty = false;
+  const bool quickVersion = renderImage();
+  firstDraw = false;
   // If we just did a fast interaction refresh, keep settle pending; if we did settle, it's clean.
-  if (!fast) {
+  if (!quickVersion) {
     needsSettleRefresh = false;
   }
 }
