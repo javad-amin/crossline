@@ -107,6 +107,7 @@ void UiTabListActivity::buildTabBar(UiScreen& screen) {
   fui::TabItem tabs[MAX_TABS];
   for (int i = 0; i < count; i++) {
     tabs[i].label = tabLabel(i);
+    tabs[i].icon = tabIcon(i);
     tabs[i].value = static_cast<int16_t>(i);
     tabs[i].selected = activeTab() == i;
     tabs[i].indicator = tabIndicator(i);
@@ -142,11 +143,7 @@ void UiTabListActivity::buildTabBar(UiScreen& screen) {
   const int16_t tabBand = preferredTabHeight > tabLineHeight + 10 ? preferredTabHeight : tabLineHeight + 10;
 
   if (tabPillMaxPad > 0) {
-    // Cap each pill at its label plus this padding: the equal-width slots (and
-    // so the tab positions) stay exactly where they were, only the pill stops
-    // stretching across the whole slot. The SDK shrinks the pill to content
-    // width and centers it in its slot when the horizontal contentInset is
-    // nonzero.
+    tabProps.layout = fui::TabBarLayout::ContentWidth;
     tabProps.contentInset.left = tabPillMaxPad;
     tabProps.contentInset.right = tabPillMaxPad;
   }

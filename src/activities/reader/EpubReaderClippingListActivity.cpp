@@ -9,6 +9,7 @@
 
 #include "ClippingStore.h"
 #include "DictionaryDefinitionActivity.h"
+#include "EpubReaderClippingDetailActivity.h"
 #include "MappedInputManager.h"
 #include "clippings/ClippingPreview.h"
 #include "components/UITheme.h"
@@ -70,26 +71,26 @@ void EpubReaderClippingListActivity::refreshRowWindow(const int start) {
 
 void EpubReaderClippingListActivity::openSelected() {
   if (confirmPopup.isActive() || nav.selected < 0 || nav.selected >= listCount()) return;
-  const Clipping* clipping = CLIPPINGS.clippingAt(static_cast<size_t>(nav.selected));
-  if (!clipping) return;
-  static constexpr StrId OPTIONS[] = {StrId::STR_OPEN, StrId::STR_GO_TO_PASSAGE};
-  const bool anchored = clipping->startOffset != UINT32_MAX && clipping->endOffset != UINT32_MAX;
-  confirmPopup.show(StrId::STR_CLIPPINGS, OPTIONS, anchored ? 2 : 1, 0, [this](const int index) {
-    if (index == 0) {
-      readSelected();
+  const size_t index = static_cast<size_t>(nav.selected);
+  auto detail = makeUniqueNoThrow<EpubReaderClippingDetailActivity>(renderer, mappedInput, index);
+  if (!detail) return;
+  startActivityForResult(std::move(detail), [this](const ActivityResult& result) {
+    if (!result.isCancelled) {
+      if (const auto* progress = std::get_if<ProgressChangeResult>(&result.data)) {
+        setResult(*progress);
+        finish();
+        return;
+      }
+    }
+    rebuildRows();
+    if (listCount() == 0) {
+      finish();
       return;
     }
-    const Clipping* selectedClipping = CLIPPINGS.clippingAt(static_cast<size_t>(nav.selected));
-    if (!selectedClipping) return;
-    ProgressChangeResult result;
-    result.spineIndex = selectedClipping->spineIndex;
-    result.page = selectedClipping->startPage;
-    result.hasVisibleTextOffset = true;
-    result.visibleTextOffset = selectedClipping->startOffset;
-    setResult(std::move(result));
-    finish();
+    if (nav.selected >= listCount()) nav.selected = listCount() - 1;
+    nav.follow(listCount());
+    requestUpdate();
   });
-  requestUpdate();
 }
 
 void EpubReaderClippingListActivity::readSelected() {
@@ -117,7 +118,19 @@ void EpubReaderClippingListActivity::onRowLongPress(const int index) {
   if (confirmPopup.isActive() || index < 0 || index >= listCount()) return;
   app.clearTapFlash();
   nav.selected = index;
-  showDeleteConfirmation();
+  showListActions();
+}
+
+void EpubReaderClippingListActivity::showListActions() {
+  if (listCount() == 0 || confirmPopup.isActive()) return;
+  static constexpr StrId OPTIONS[] = {StrId::STR_DELETE, StrId::STR_CANCEL};
+  confirmPopup.show(StrId::STR_CLIPPINGS, OPTIONS, 2, 0, [this](const int index) {
+    if (index == 0)
+      showDeleteConfirmation();
+    else
+      requestUpdate();
+  });
+  requestUpdate();
 }
 
 void EpubReaderClippingListActivity::showDeleteConfirmation() {
@@ -136,6 +149,9 @@ void EpubReaderClippingListActivity::deleteSelected() {
   if (nav.selected < 0 || nav.selected >= listCount()) return;
   if (!CLIPPINGS.removeClippingAt(static_cast<size_t>(nav.selected))) {
     LOG_ERR("CLIP", "Failed to delete clipping %d", static_cast<int>(nav.selected));
+    static constexpr StrId DONE_OPT[] = {StrId::STR_DONE};
+    confirmPopup.show(StrId::STR_CLIPPING_DELETE_FAILED, DONE_OPT, 1, 0, [this](int) { requestUpdate(); });
+    requestUpdate();
     return;
   }
   rebuildRows();
@@ -159,7 +175,7 @@ bool EpubReaderClippingListActivity::handleCustomInput() {
 
 bool EpubReaderClippingListActivity::handleButtons() {
   if (mappedInput.wasLongPressed(MappedInputManager::Button::Confirm, ENTER_DELETE_MODE_MS)) {
-    showDeleteConfirmation();
+    showListActions();
     return true;
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
@@ -184,13 +200,6 @@ void EpubReaderClippingListActivity::buildScreen(UiScreen& screen) {
   if (listCount() == 0) {
     screen.centeredText(tr(STR_NO_CLIPPINGS), screen.theme().bodyText);
     return;
-  }
-
-  if (!mappedInput.hasTouch()) {
-    const int helpHeight = renderer.getLineHeight(UI_10_FONT_ID);
-    const fui::Rect band = screen.takeBottom(static_cast<int16_t>(helpHeight + metrics.verticalSpacing));
-    GUI.drawHelpText(renderer, Rect{band.x, band.y + metrics.verticalSpacing, band.width, helpHeight},
-                     tr(STR_HOLD_SELECT_TO_DELETE));
   }
 
   fui::ListProps props;

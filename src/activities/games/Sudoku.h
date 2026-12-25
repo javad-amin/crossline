@@ -169,9 +169,7 @@ inline bool toggleNote(Notes& notes, const int cell, const int digit) {
   return true;
 }
 
-inline int digitForPaletteSlot(const int slot) {
-  return slot >= 0 && slot < SIDE ? slot + 1 : -1;
-}
+inline int digitForPaletteSlot(const int slot) { return slot >= 0 && slot < SIDE ? slot + 1 : -1; }
 
 inline uint8_t cyclePickerSelection(const uint8_t selection, const int direction) {
   if (direction < 0) return selection == 0 ? SIDE : (selection == 1 ? 0 : selection - 1);

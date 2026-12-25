@@ -32,6 +32,8 @@ class UiTabListActivity : public UiListActivity {
   virtual int tabCount() const = 0;
   virtual int activeTab() const = 0;
   virtual const char* tabLabel(int index) const = 0;
+  // For a tab without a label.
+  virtual freeink::ui::BitmapRef tabIcon(int) const { return {}; }
   virtual freeink::ui::TabIndicator tabIndicator(int) const { return freeink::ui::TabIndicator::None; }
   // Touch tap on a tab pill (bounds already checked).
   virtual void onTabAction(int index) = 0;
@@ -69,10 +71,9 @@ class UiTabListActivity : public UiListActivity {
   std::vector<freeink::ui::ListNav> tabNavs;
   bool navigationStartedOnTabs = false;
 
-  // When > 0, each tab pill is capped at its label width plus this padding
-  // per side, centered in its unchanged equal-width slot. With few tabs the
-  // default full-slot pill stretches across a third of the screen; screens
-  // with more tabs (Settings) keep the default of 0 (fill the slot).
+  // When > 0, each tab is as wide as its label plus this padding per side, laid
+  // out from the left. A row that does not fit falls back to equal-width slots.
+  // The default of 0 (Settings) fills equal-width slots.
   int16_t tabPillMaxPad = 0;
 
  private:

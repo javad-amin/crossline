@@ -128,11 +128,13 @@ The Browse Files screen acts as a file and folder browser. The full path to the 
 
 ### 3.4 Library Screen
 
-The Library indexes up to 4,096 supported books on the SD card and shows their titles and authors without requiring you to remember their folders. Its three tabs provide different views. An arrow beside the active tab shows the sort direction:
+The Library indexes up to 4,096 supported books on the SD card and shows their titles and authors without requiring you to remember their folders. Its four tabs provide different views. An arrow beside the active tab shows the sort direction:
 
-- **Recent** shows the books you opened most recently (up to ten) at the top, followed by the rest of the library ordered by when each file arrived on the card. Down shows the newest first; up shows the oldest files first, without the opened books on top. With **Hide New Files in Recent** turned on, the tab lists only the books you opened: down shows the most recently opened first, and up shows the least recently opened first. The setting applies only while no search is active; search results include books you have not opened.
-- **Title** groups books by the first letter of the title. Up sorts A-Z and down sorts Z-A. Titles beginning with numbers or punctuation appear under `#`; letters from non-English scripts, including Hebrew, have their own groups.
+- **Recent** shows the books you opened most recently (up to ten). Down shows the most recently opened first; up shows the least recently opened first. With **Hide New Files in Recent** turned off, the rest of the library follows, ordered by when each book was added. The setting applies only while no search is active; search results include books you have not opened.
+- **New** shows the last 30 books added to the card, newest first. A book counts as added when the Library first finds it, so a copied file with an old date still appears at the top.
+- **Title** groups books by the first letter of the title. Up sorts A-Z and down sorts Z-A. A leading "The" is ignored, so "The Hobbit" is under H. Titles beginning with numbers or punctuation appear under `#`; letters from non-English scripts, including Hebrew, have their own groups.
 - **Author** groups books by author. Up sorts A-Z and down sorts Z-A.
+- The **star** tab lists the books you starred, latest first. Hold a book in any view and choose **Star** to add it.
 
 `My Clippings.txt` and `crash_report.txt` are not listed in the Library. They remain available in the file browser.
 
@@ -141,11 +143,13 @@ On a button-only device:
 - Use **Up/Down** or **Left/Right** to move one row at a time. Hold a direction to move a page at a time.
 - Press **Confirm** to open the selected book.
 - Press **Back** from the book list to focus the tabs. While the tabs are focused, press **Confirm** to switch to the next tab, hold **Confirm** to reverse the sort direction, press **Up** to open Search, or press **Down** to return to the list.
-- In the Recent view, hold **Confirm** on a book to open its options: **Open**, **Remove from Recents** (opened books only), **Delete**, and **Refresh Library**.
-- In the Title or Author views, hold **Confirm** on a book to collapse the list to its letter or author groups. The matching group remains selected. Press **Confirm** to enter a group, or **Back** to restore the exact book and position you came from.
-- While a search is active in the Title or Author views, hold **Confirm** on a book to delete it. Press **Back** to clear the search.
+- Hold **Confirm** on a book to open its options: **Open**, **Star** or **Remove Star**, **Reading Stats**, **Delete**, and, where they apply, **Remove from Recents**, **Show Groups**, and **Refresh Library**.
+- **Show Groups** collapses the Title or Author view to its letter or author groups. The matching group remains selected. Press **Confirm** to enter a group, or **Back** to restore the exact book and position you came from.
+- Press **Back** to clear a search.
 
-On a touch device, tap tabs, books, and the Search icon directly. Tap the active tab again to reverse its sort direction. Swipe up or down to scroll. Long-press a book in the Recent view to open its options. Long-press a book in a Title or Author view to collapse to the group list, then tap a group to expand it. Swipe a row sideways to reveal a delete button. Tap the refresh icon in the header to rebuild the index.
+On a touch device, tap tabs, books, and the Search icon directly. Tap the active tab again to reverse its sort direction. Swipe up or down to scroll. Long-press a book to open its options. Swipe a row sideways to reveal a delete button. Tap the refresh icon in the header of the Recent or New view to rebuild the index.
+
+In the Title or Author view, tap the **A-Z** icon beside Search to open a full screen of letters, then tap the first letter of the title or of the author's surname. Only letters that lead to a book are shown. Tap the icon again to add the next letter. **Back** removes the last letter, and the **X** icon clears them all.
 
 The index is created automatically the first time the Library is opened, and it is rebuilt after books are added through file transfer. To pick up other file changes or updated metadata, choose **Refresh Library** from a Recent book's options, or tap the refresh icon on a touch device. **Settings → Library → Refresh Library** does the same from any device, including when the Library shows no books. The **Use Book Metadata** setting controls whether the index reads titles and authors stored inside books.
 
@@ -773,9 +777,9 @@ Select **View Clippings** to browse saved excerpts for the current book. Press *
 
 Each book can store up to **1,024 clippings on ESP32-S3 devices** or **256 on ESP32-C3 devices**. These limits also apply to clippings downloaded through sync.
 
-The structured clipping store under `.crosspoint/clippings` keeps up to **4 KiB of UTF-8 text per clipping**. Longer selections must be shortened before saving. CrossPoint also appends up to **2,000 UTF-8 bytes** of each saved excerpt to `My Clippings.txt` in the root of the SD card, using Kindle-compatible formatting. If that export fails, the clipping remains saved and the message reports the export failure.
+The structured clipping store under `.crosspoint/clippings` keeps up to **4 KiB of UTF-8 text per clipping**. Longer selections must be shortened before saving.
 
-Local book and folder moves carry clipping data with them. Deleting a local book removes its local clipping data; it does not delete already synced server copies or historical entries in `My Clippings.txt`. Deleting an individual clipping likewise leaves the text export untouched, but queues its server deletion for the next enabled manual sync. `My Clippings.txt` is an independent append-only export, not the source used to restore or sync highlights.
+Local book and folder moves carry clipping data with them. Deleting a local book removes its local clipping data; it does not delete already synced server copies. Deleting an individual clipping queues its server deletion for the next enabled manual sync.
 
 ## 6. Current Limitations & Roadmap
 

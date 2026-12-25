@@ -66,7 +66,7 @@ class NotesActivity final : public Activity {
   View view = View::List;
   NotesTheme notesTheme = NotesTheme::Notebook;
   NotesFont notesFont = NotesFont::Handwriting;
-  int settingsIndex = 0; // 0 theme, 1 font
+  int settingsIndex = 0;  // 0 theme, 1 font
   std::vector<NoteEntry> notes;
   int listIndex = 0;
 

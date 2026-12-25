@@ -4,38 +4,39 @@
 #include <I18n.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
-#include <cerrno>
-#include <cstdlib>
-
 namespace {
 double parseNumber(const std::string& s, bool& ok) {
-  if (s.empty() || s == "-" || s == "." || s == "-.") { ok = false; return 0.0; }
+  if (s.empty() || s == "-" || s == "." || s == "-.") {
+    ok = false;
+    return 0.0;
+  }
   char* end = nullptr;
   errno = 0;
   const double v = std::strtod(s.c_str(), &end);
   ok = (end != s.c_str() && *end == '\0' && errno == 0);
   return ok ? v : 0.0;
 }
-}
+}  // namespace
 
 namespace {
-struct KeyDef { const char* label; };
-const KeyDef kKeys[20] = {
-  {"C"}, {"CE"}, {"<"}, {"/"},
-  {"7"}, {"8"}, {"9"}, {"*"},
-  {"4"}, {"5"}, {"6"}, {"-"},
-  {"1"}, {"2"}, {"3"}, {"+"},
-  {"+/-"}, {"0"}, {"."}, {"="},
+struct KeyDef {
+  const char* label;
 };
-}
+const KeyDef kKeys[20] = {
+    {"C"}, {"CE"}, {"<"}, {"/"}, {"7"}, {"8"}, {"9"},   {"*"}, {"4"}, {"5"},
+    {"6"}, {"-"},  {"1"}, {"2"}, {"3"}, {"+"}, {"+/-"}, {"0"}, {"."}, {"="},
+};
+}  // namespace
 
 CalculatorActivity::CalculatorActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
     : Activity("Calculator", renderer, mappedInput) {}
@@ -59,14 +60,13 @@ void CalculatorActivity::clearAll() {
 }
 
 void CalculatorActivity::clearEntry() {
-  if (error) { clearAll(); return; }
+  if (error) {
+    clearAll();
+    return;
+  }
   display = "0";
   current = 0.0;
   entering = false;
-}
-
-void CalculatorActivity::updateDisplay() {
-  // keep display as-is when entering text; for results format
 }
 
 std::string CalculatorActivity::formatNumber(double v) const {
@@ -84,48 +84,92 @@ std::string CalculatorActivity::formatNumber(double v) const {
 }
 
 void CalculatorActivity::backspace() {
-  if (error) { clearAll(); return; }
+  if (error) {
+    clearAll();
+    return;
+  }
   if (!entering) return;
-  if (display.size() > 1) display.pop_back();
-  else display = "0";
+  if (display.size() > 1)
+    display.pop_back();
+  else
+    display = "0";
   if (display == "-" || display.empty()) display = "0";
-  { bool ok=false; current = parseNumber(display, ok); if (!ok) { current = 0.0; display = "0"; } }
+  {
+    bool ok = false;
+    current = parseNumber(display, ok);
+    if (!ok) {
+      current = 0.0;
+      display = "0";
+    }
+  }
 }
 
 void CalculatorActivity::pressDigit(int d) {
   if (error) clearAll();
-  if (justEvaluated) { pendingOp = 0; pendingDisplay.clear(); display = "0"; justEvaluated = false; }
-  if (!entering || display == "0") { display = ""; entering = true; }
+  if (justEvaluated) {
+    pendingOp = 0;
+    pendingDisplay.clear();
+    display = "0";
+    justEvaluated = false;
+  }
+  if (!entering || display == "0") {
+    display = "";
+    entering = true;
+  }
   if (display.size() < 16) display += char('0' + d);
-  { bool ok=false; double v = parseNumber(display, ok); if (ok) current = v; }
+  {
+    bool ok = false;
+    double v = parseNumber(display, ok);
+    if (ok) current = v;
+  }
 }
 
 void CalculatorActivity::calculate() {
   if (!pendingOp) return;
   double result = accumulator;
-  if (pendingOp == '+') result = accumulator + current;
-  else if (pendingOp == '-') result = accumulator - current;
-  else if (pendingOp == '*') result = accumulator * current;
+  if (pendingOp == '+')
+    result = accumulator + current;
+  else if (pendingOp == '-')
+    result = accumulator - current;
+  else if (pendingOp == '*')
+    result = accumulator * current;
   else if (pendingOp == '/') {
-    if (current == 0.0) { error = true; display = "Error"; pendingDisplay.clear(); pendingOp = 0; entering = false; return; }
+    if (current == 0.0) {
+      error = true;
+      display = "Error";
+      pendingDisplay.clear();
+      pendingOp = 0;
+      entering = false;
+      return;
+    }
     result = accumulator / current;
   }
   accumulator = result;
   display = formatNumber(result);
-  if (display == "Error" || display == "inf" || display == "-inf" || display == "nan") { error = true; display = "Error"; }
+  if (display == "Error" || display == "inf" || display == "-inf" || display == "nan") {
+    error = true;
+    display = "Error";
+  }
   current = accumulator;
   entering = false;
 }
 
 void CalculatorActivity::pressOp(char op) {
   if (error) return;
-  if (!entering && !justEvaluated && pendingOp) { pendingOp = op; }
-  else {
+  if (!entering && !justEvaluated && pendingOp) {
+    pendingOp = op;
+  } else {
     if (pendingOp && entering) {
       calculate();
       if (error) return;
     } else {
-      if (entering) { bool ok=false; double v=parseNumber(display, ok); accumulator = ok ? v : current; } else { accumulator = current; }
+      if (entering) {
+        bool ok = false;
+        double v = parseNumber(display, ok);
+        accumulator = ok ? v : current;
+      } else {
+        accumulator = current;
+      }
     }
     pendingOp = op;
   }
@@ -140,56 +184,119 @@ void CalculatorActivity::pressOp(char op) {
 void CalculatorActivity::handleKey(KeyId key) {
   if (error && key != KeyId::C && key != KeyId::CE) return;
   switch (key) {
-    case KeyId::C: clearAll(); break;
-    case KeyId::CE: clearEntry(); break;
-    case KeyId::Back: backspace(); break;
-    case KeyId::Div: pressOp('/'); break;
-    case KeyId::K7: pressDigit(7); break;
-    case KeyId::K8: pressDigit(8); break;
-    case KeyId::K9: pressDigit(9); break;
-    case KeyId::Mul: pressOp('*'); break;
-    case KeyId::K4: pressDigit(4); break;
-    case KeyId::K5: pressDigit(5); break;
-    case KeyId::K6: pressDigit(6); break;
-    case KeyId::Sub: pressOp('-'); break;
-    case KeyId::K1: pressDigit(1); break;
-    case KeyId::K2: pressDigit(2); break;
-    case KeyId::K3: pressDigit(3); break;
-    case KeyId::Add: pressOp('+'); break;
+    case KeyId::C:
+      clearAll();
+      break;
+    case KeyId::CE:
+      clearEntry();
+      break;
+    case KeyId::Back:
+      backspace();
+      break;
+    case KeyId::Div:
+      pressOp('/');
+      break;
+    case KeyId::K7:
+      pressDigit(7);
+      break;
+    case KeyId::K8:
+      pressDigit(8);
+      break;
+    case KeyId::K9:
+      pressDigit(9);
+      break;
+    case KeyId::Mul:
+      pressOp('*');
+      break;
+    case KeyId::K4:
+      pressDigit(4);
+      break;
+    case KeyId::K5:
+      pressDigit(5);
+      break;
+    case KeyId::K6:
+      pressDigit(6);
+      break;
+    case KeyId::Sub:
+      pressOp('-');
+      break;
+    case KeyId::K1:
+      pressDigit(1);
+      break;
+    case KeyId::K2:
+      pressDigit(2);
+      break;
+    case KeyId::K3:
+      pressDigit(3);
+      break;
+    case KeyId::Add:
+      pressOp('+');
+      break;
     case KeyId::Sign:
       if (!error) {
         if (entering || justEvaluated) {
-          if (!display.empty() && display[0] == '-') display.erase(0,1);
-          else if (display != "0") display = "-" + display;
-          { bool ok=false; double v = parseNumber(display, ok); if (ok) current = v; }
-        } else { current = -current; accumulator = current; display = formatNumber(current); }
+          if (!display.empty() && display[0] == '-')
+            display.erase(0, 1);
+          else if (display != "0")
+            display = "-" + display;
+          {
+            bool ok = false;
+            double v = parseNumber(display, ok);
+            if (ok) current = v;
+          }
+        } else {
+          current = -current;
+          accumulator = current;
+          display = formatNumber(current);
+        }
       }
       break;
-    case KeyId::K0: pressDigit(0); break;
+    case KeyId::K0:
+      pressDigit(0);
+      break;
     case KeyId::Dot:
       if (error) clearAll();
-      if (justEvaluated) { pendingOp = 0; pendingDisplay.clear(); display = "0"; justEvaluated = false; }
-      if (!entering) { display = "0"; entering = true; }
+      if (justEvaluated) {
+        pendingOp = 0;
+        pendingDisplay.clear();
+        display = "0";
+        justEvaluated = false;
+      }
+      if (!entering) {
+        display = "0";
+        entering = true;
+      }
       if (display.find('.') == std::string::npos) display += '.';
       break;
     case KeyId::Eq:
       if (error) break;
       if (pendingOp) {
-        if (!entering) current = accumulator;
-        else { bool ok=false; double v=parseNumber(display, ok); if (ok) current = v; }
+        if (!entering)
+          current = accumulator;
+        else {
+          bool ok = false;
+          double v = parseNumber(display, ok);
+          if (ok) current = v;
+        }
         char buf[64];
-        snprintf(buf, sizeof(buf), "%s %c %s =", formatNumber(accumulator).c_str(), pendingOp, formatNumber(current).c_str());
+        snprintf(buf, sizeof(buf), "%s %c %s =", formatNumber(accumulator).c_str(), pendingOp,
+                 formatNumber(current).c_str());
         pendingDisplay = buf;
         calculate();
         pendingOp = 0;
         justEvaluated = true;
       } else {
-        { bool ok=false; double v = parseNumber(display, ok); if (ok) current = v; }
+        {
+          bool ok = false;
+          double v = parseNumber(display, ok);
+          if (ok) current = v;
+        }
         display = formatNumber(current);
         justEvaluated = true;
       }
       break;
-    default: break;
+    default:
+      break;
   }
   needsRedraw = true;
 }
@@ -212,7 +319,10 @@ void CalculatorActivity::keypadRect(int& x, int& y, int& w, int& h) const {
   const int bottom = sh - metrics.buttonHintsHeight - 8;
   const int left = std::max(8, metrics.contentSidePadding);
   const int right = sw - left;
-  x = left; y = top; w = right - left; h = std::max(100, bottom - top);
+  x = left;
+  y = top;
+  w = right - left;
+  h = std::max(100, bottom - top);
 }
 
 int CalculatorActivity::keyIndexAtPoint(int px, int py) const {
@@ -241,8 +351,10 @@ void CalculatorActivity::drawKeypad() const {
       const int x = rx + col * cellW;
       const int y = ry + row * cellH;
       const bool sel = (idx == cursor);
-      if (sel) renderer.fillRect(x + 2, y + 2, cellW - 4, cellH - 4);
-      else renderer.drawRect(x + 2, y + 2, cellW - 4, cellH - 4);
+      if (sel)
+        renderer.fillRect(x + 2, y + 2, cellW - 4, cellH - 4);
+      else
+        renderer.drawRect(x + 2, y + 2, cellW - 4, cellH - 4);
       const char* label = kKeys[idx].label;
       const int font = UI_12_FONT_ID;
       const int tw = renderer.getTextWidth(font, label);
@@ -253,20 +365,39 @@ void CalculatorActivity::drawKeypad() const {
 }
 
 void CalculatorActivity::loop() {
-  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) { finish(); return; }
-  if (mappedInput.wasReleased(MappedInputManager::Button::Up)) { moveCursor(0, -1); needsRedraw = true; }
-  else if (mappedInput.wasReleased(MappedInputManager::Button::Down)) { moveCursor(0, 1); needsRedraw = true; }
-  else if (mappedInput.wasReleased(MappedInputManager::Button::Left)) { moveCursor(-1, 0); needsRedraw = true; }
-  else if (mappedInput.wasReleased(MappedInputManager::Button::Right)) { moveCursor(1, 0); needsRedraw = true; }
-  else if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) { handleKey(keyAtCursor()); }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    finish();
+    return;
+  }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Up)) {
+    moveCursor(0, -1);
+    needsRedraw = true;
+  } else if (mappedInput.wasReleased(MappedInputManager::Button::Down)) {
+    moveCursor(0, 1);
+    needsRedraw = true;
+  } else if (mappedInput.wasReleased(MappedInputManager::Button::Left)) {
+    moveCursor(-1, 0);
+    needsRedraw = true;
+  } else if (mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+    moveCursor(1, 0);
+    needsRedraw = true;
+  } else if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+    handleKey(keyAtCursor());
+  }
 
   int tx = 0, ty = 0;
   if (mappedInput.wasScreenTapped(tx, ty)) {
     const int idx = keyIndexAtPoint(tx, ty);
-    if (idx >= 0) { cursor = idx; handleKey(static_cast<KeyId>(idx)); }
+    if (idx >= 0) {
+      cursor = idx;
+      handleKey(static_cast<KeyId>(idx));
+    }
   }
 
-  if (needsRedraw) { needsRedraw = false; requestUpdate(); }
+  if (needsRedraw) {
+    needsRedraw = false;
+    requestUpdate();
+  }
 }
 
 void CalculatorActivity::render(RenderLock&&) {

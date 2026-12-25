@@ -115,8 +115,8 @@ void enter(const std::string& bookPath) {
       readByte(doc, "characterSpacing", g.characterSpacing, 0, 2 * CrossPointSettings::CHARACTER_SPACING_OFFSET);
   book.screenMargin = readByte(doc, "screenMargin", g.screenMargin, CrossPointSettings::SCREEN_MARGIN_MIN,
                                CrossPointSettings::SCREEN_MARGIN_MAX);
-  book.paragraphAlignment = readByte(doc, "paragraphAlignment", g.paragraphAlignment, 0,
-                                     CrossPointSettings::PARAGRAPH_ALIGNMENT_COUNT - 1);
+  book.paragraphAlignment =
+      readByte(doc, "paragraphAlignment", g.paragraphAlignment, 0, CrossPointSettings::PARAGRAPH_ALIGNMENT_COUNT - 1);
   book.embeddedStyle = readByte(doc, "embeddedStyle", g.embeddedStyle, 0, 1);
   book.focusReadingEnabled = readByte(doc, "focusReadingEnabled", g.focusReadingEnabled, 0, 1);
   book.hyphenationEnabled = readByte(doc, "hyphenationEnabled", g.hyphenationEnabled, 0, 1);

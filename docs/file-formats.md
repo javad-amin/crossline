@@ -730,13 +730,15 @@ and is rebuilt; that is the entire migration mechanism.
 | Permutations | `permStart` | `bookCount` u16 author order, then `bookCount` u16 arrival order |
 | Name blob | `nameStart` | per record: path hash, name, canonical author, title, source author (see below) |
 
-The arrival permutation runs oldest first, keyed by the record's FAT
-modification time (when the file landed on the card); `firstSeen` — the
-build-assigned discovery counter — breaks ties and carries books whose
-filesystem reports no time. Fold version 3 introduced the timestamp key; a
-fold bump rebuilds ranks while preserving `firstSeen`.
+The arrival permutation runs oldest first, keyed by `firstSeen`, the order in
+which builds discovered the books. Books found by the same build follow their FAT
+modification time. Header flag bit 2 marks an index numbered this way; without it,
+the next rebuild that changes the index renumbers `firstSeen` by modification time.
+Fold version 3 introduced the timestamp key. A fold bump rebuilds keys and ranks
+from the stored titles and authors, and preserves `firstSeen`.
 Fold version 4 preserves leading articles in title sort and search keys.
 Fold version 5 drops all Unicode 18.0 Hebrew combining marks, including U+05C8 and U+05C9.
+Crossline fold version 105 moves a leading "The" to the end of the title key.
 
 Sections are 512-byte aligned so each starts on an SD block boundary.
 
@@ -901,11 +903,15 @@ run after it, `u8` reserved) and `lookupCount` lookups (`u16` lookup index,
 
 ## Clipping store (`/.crosspoint/clippings/epub_<path-hash>.bin`)
 
-Version 4 retains the version 3 header and page-local range fields. After each
-record's layout signature it stores `startOffset` and `endOffset` (uint32 chapter
-codepoint range, end exclusive; UINT32_MAX means unavailable), `syncRevision`
-(uint64), `pendingUpload` (one byte), and a 65-byte NUL-terminated sync ID. The
-chapter title, text length, and text follow. Versions 1–3 remain readable.
+Version 5 retains the version 4 record fields and appends `noteLength` (uint16)
+and note bytes after the highlight text bytes. Notes are per-clipping user text;
+older versions load with an empty note. Versions 1–4 remain readable.
+
+After each record's layout signature, version 4+ stores `startOffset` and
+`endOffset` (uint32 chapter codepoint range, end exclusive; UINT32_MAX means
+unavailable), `syncRevision` (uint64), `pendingUpload` (one byte), and a
+65-byte NUL-terminated sync ID. The chapter title, text length, highlight text,
+note length, and note bytes follow.
 
 Stable IDs are saved before upload. A sibling `.deleted` file stores fixed
 65-byte IDs awaiting server acknowledgement. Deletions are queued before the
@@ -919,4 +925,4 @@ index is allocated with checked, bounded growth and released on unload.
 Book moves rename the store and its `.deleted` journal (plus recovery sidecars)
 together. The stored source path is informational and is refreshed on the next
 save; the current file path selects the store. Local book deletion cleans up all
-of these sidecars but preserves the independent `My Clippings.txt` export.
+of these sidecars.

@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 
+#include "stats/ReadingStats.h"
+
 class SyncRequest;
 
 // Append-only history of measured reading sessions on the SD card
@@ -28,5 +30,10 @@ bool append(const std::string& document, const std::string& bookPath, const std:
 // Uploads sessions the configured account has not acknowledged, oldest first.
 // One call sends a bounded number; the rest follow on later syncs.
 bool upload(SyncRequest& sync);
+
+// Totals over the whole log. Skips sessions that were measured with a wrong clock.
+// False if the clock is not set or the log cannot be read; a missing log is empty.
+// With a path, counts only the sessions of that book.
+bool loadStats(ReadingStats& out, const std::string& bookPath = "");
 
 }  // namespace readingSessionLog

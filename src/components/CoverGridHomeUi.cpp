@@ -12,6 +12,7 @@
 #include "MappedInputManager.h"
 #include "UITheme.h"
 #include "fontIds.h"
+#include "icons/apps_grid.h"
 #include "icons/blocks.h"
 #include "icons/book.h"
 #include "icons/folder.h"
@@ -428,14 +429,13 @@ bool CoverGridHomeUi::paintTitleRow(fui::DrawTarget& target, fui::Rect rect, con
 }
 
 void CoverGridHomeUi::drawTabs(UiScreen& screen, fui::Rect rect) {
-  static constexpr const uint8_t* ICONS[] = {FolderIcon, LibraryIcon, BlocksIcon, TransferIcon, Settings2Icon};
-  // Games sits before Settings in the menu but has no tab: it opens by swipe.
-  constexpr int SETTINGS_ICON = 4;
+  static constexpr const uint8_t* ICONS[] = {FolderIcon,   LibraryIcon,   BlocksIcon,
+                                             TransferIcon, Settings2Icon, AppsGridIcon};
   int count = 0;
-  for (int i = 0; i <= SETTINGS_ICON; ++i) {
+  for (int i = 0; i < static_cast<int>(std::size(ICONS)); ++i) {
     if (i == 2 && slotTab == SlotTab::NONE) continue;
     auto& tab = tabItems[count];
-    tab.value = static_cast<int>(books->size()) + count + (i == SETTINGS_ICON ? 1 : 0);
+    tab.value = static_cast<int>(books->size()) + count;
     ++count;
     tab.selected = selected == tab.value;
     tab.label = nullptr;
@@ -451,7 +451,6 @@ void CoverGridHomeUi::drawTabs(UiScreen& screen, fui::Rect rect) {
     const auto& self = *static_cast<CoverGridHomeUi*>(user);
     int icon = tab.value - static_cast<int>(self.books->size());
     if (self.slotTab == SlotTab::NONE && icon >= 2) ++icon;
-    if (icon > SETTINGS_ICON) icon = SETTINGS_ICON;
     const uint8_t* bitmap = icon == 2 && self.slotTab == SlotTab::OPDS ? BookIcon : ICONS[icon];
     self.renderer.drawIcon(bitmap, iconRect.x, iconRect.y, iconRect.width);
     return true;

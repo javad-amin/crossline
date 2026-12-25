@@ -259,3 +259,13 @@ TEST(TransparentMark, LettersAndLatinMarksAreNot) {
   EXPECT_FALSE(BidiUtils::isTransparentMark(0x0661));  // Arabic-Indic digit
   EXPECT_FALSE(BidiUtils::isTransparentMark('a'));
 }
+
+TEST(ArabicShaping, InvisibleMarksAreNotDrawn) {
+  std::string plain;
+  ASSERT_TRUE(BidiUtils::applyBidiVisual("كتاب", plain));
+  for (const char* marked : {"\u061Cكتاب", "كتاب\u061C", "\uFEFFكتاب"}) {
+    std::string visual;
+    ASSERT_TRUE(BidiUtils::applyBidiVisual(marked, visual));
+    EXPECT_EQ(visual, plain);
+  }
+}

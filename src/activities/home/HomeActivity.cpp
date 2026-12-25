@@ -25,16 +25,18 @@
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
 #include "RecentBooksStore.h"
+#include "StarredBooksStore.h"
+#include "activities/ActivityResult.h"
+#include "activities/apps/ReadingStatsActivity.h"
 #include "activities/games/GamesActivity.h"
+#include "activities/reader/EpubReaderChapterSelectionActivity.h"
+#include "activities/reader/XtcReaderChapterSelectionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookProgress.h"
-#include "activities/reader/XtcReaderChapterSelectionActivity.h"
-#include "activities/reader/EpubReaderChapterSelectionActivity.h"
-#include "activities/ActivityResult.h"
 
 int HomeActivity::getMenuItemCount() const {
-  int count = 5;  // File Browser, Library, File transfer, Games, Settings
+  int count = 5;  // File Browser, Library, File transfer, Settings, Games
   if (!recentBooks.empty()) {
     count += recentBooks.size();
   }
@@ -60,12 +62,9 @@ void HomeActivity::loadRecentBooks(int maxBooks) {
     recentBooks.reserve(displayCount);
 
     std::string latestPath;
-    for (const RecentBook& book : books) {
-      if (!RecentBooksStore::isMissing(book)) {
-        latestPath = book.path;
-        break;
-      }
-    }
+    const auto latestIt = std::find_if(books.begin(), books.end(),
+                                       [](const RecentBook& book) { return !RecentBooksStore::isMissing(book); });
+    if (latestIt != books.end()) latestPath = latestIt->path;
 
     for (const RecentBook& book : pinnedBooks) {
       if (static_cast<int>(recentBooks.size()) >= displayCount) break;
@@ -538,8 +537,8 @@ void HomeActivity::loop() {
   // Back is otherwise unused on the home menu: open the most recently read
   // book directly.
   if (mappedInput.wasReleased(MappedInputManager::Button::Back) && hasContinueReading && !recentBooks.empty()) {
-    const auto latestIt = std::find_if(recentBooks.begin(), recentBooks.end(),
-                                       [](const RecentBook& book) { return book.latest; });
+    const auto latestIt =
+        std::find_if(recentBooks.begin(), recentBooks.end(), [](const RecentBook& book) { return book.latest; });
     const auto& target = latestIt != recentBooks.end() ? *latestIt : recentBooks.front();
     onRecentBookSelected(target.path);
     return;
@@ -549,19 +548,18 @@ void HomeActivity::loop() {
     const int touched = coverGridUi->selectedAction(mappedInput);
     if (touched >= 0 && touched < menuCount) {
       selectorIndex = touched;
-      if (coverGridUi->isTitlesOnly() && coverGridUi->wasLongPress() && touched >= 0 &&
+      if (coverGridUi->isTitlesOnly() && coverGridUi->wasLongPress() &&
           touched < static_cast<int>(recentBooks.size())) {
-        promptPinBook(touched);
+        showBookOptions(touched);
         requestUpdate();
         return;
       }
       activateSelection();
       return;
     }
-    if (coverGridUi->isTitlesOnly() && selectorIndex >= 0 &&
-        selectorIndex < static_cast<int>(recentBooks.size()) &&
+    if (coverGridUi->isTitlesOnly() && selectorIndex >= 0 && selectorIndex < static_cast<int>(recentBooks.size()) &&
         mappedInput.wasLongPressed(MappedInputManager::Button::Confirm, 700)) {
-      promptPinBook(selectorIndex);
+      showBookOptions(selectorIndex);
       requestUpdate();
       return;
     }
@@ -713,22 +711,19 @@ void HomeActivity::render(RenderLock&&) {
                  metrics.homeContinueReadingInMenu && !recentBooks.empty() ? recentBooks[0].title.c_str() : nullptr,
                  nullptr, false);
 
-  // Record the tile rect so storeCoverBuffer (called from the theme) knows
-  // which sub-region of the framebuffer to snapshot. ~16 KB in Portrait
-  // instead of the 48 KB full framebuffer the previous bind captured.
+  const int shiftedTop = metrics.homeTopPadding;
   coverRectX = content.x;
-  coverRectY = metrics.homeTopPadding;
+  coverRectY = shiftedTop;
   coverRectW = content.width;
   coverRectH = metrics.homeCoverTileHeight;
 
-  GUI.drawRecentBookCover(renderer, Rect{content.x, metrics.homeTopPadding, content.width, metrics.homeCoverTileHeight},
+  GUI.drawRecentBookCover(renderer, Rect{content.x, shiftedTop, content.width, metrics.homeCoverTileHeight},
                           recentBooks, selectorIndex, coverRendered, coverBufferStored, bufferRestored,
                           std::bind(&HomeActivity::storeCoverBuffer, this), continueReadingProgress);
 
-  // Build menu items dynamically
   std::vector<const char*> menuItems = {tr(STR_BROWSE_FILES), tr(STR_LIBRARY), tr(STR_FILE_TRANSFER),
-                                        "Games", tr(STR_SETTINGS_TITLE)};
-  std::vector<UIIcon> menuIcons = {Folder, Library, Transfer, Library, Settings};
+                                        tr(STR_SETTINGS_TITLE), tr(STR_APPS)};
+  std::vector<UIIcon> menuIcons = {Folder, Library, Transfer, Settings, Games};
 
   if (slotItem() != HomeMenuItem::NONE) {
     menuItems.insert(menuItems.begin() + 2, hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER));
@@ -736,16 +731,15 @@ void HomeActivity::render(RenderLock&&) {
   }
 
   if (metrics.homeContinueReadingInMenu && !recentBooks.empty()) {
-    // Insert Continue Reading at the top if enabled in theme
     menuItems.insert(menuItems.begin(), tr(STR_CONTINUE_READING));
     menuIcons.insert(menuIcons.begin(), Book);
   }
 
   GUI.drawButtonMenu(
       renderer,
-      Rect{content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset, content.width,
-           pageHeight - (metrics.headerHeight + metrics.homeTopPadding + metrics.verticalSpacing +
-                         metrics.homeMenuTopOffset + metrics.buttonHintsHeight)},
+      Rect{content.x, shiftedTop + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset, content.width,
+           pageHeight - (metrics.headerHeight + shiftedTop + metrics.verticalSpacing + metrics.homeMenuTopOffset +
+                         metrics.buttonHintsHeight)},
       static_cast<int>(menuItems.size()),
       metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - recentBooks.size(),
       [&menuItems](int index) { return std::string(menuItems[index]); },
@@ -765,73 +759,114 @@ void HomeActivity::render(RenderLock&&) {
   }
 }
 
-
-void HomeActivity::promptPinBook(const int index) {
-  if (!coverGridUi || !coverGridUi->isTitlesOnly() || index < 0 ||
-      static_cast<size_t>(index) >= recentBooks.size()) {
+void HomeActivity::showBookOptions(const int index) {
+  if (!coverGridUi || !coverGridUi->isTitlesOnly() || index < 0 || static_cast<size_t>(index) >= recentBooks.size()) {
     return;
   }
   const RecentBook book = recentBooks[index];
   const size_t slash = book.path.find_last_of('/');
-  const char* title = book.title.empty() ? book.path.c_str() + (slash == std::string::npos ? 0 : slash + 1)
-                                         : book.title.c_str();
-  const bool supportsChapterSelection =
-      FsHelpers::hasEpubExtension(book.path) || FsHelpers::hasXtcExtension(book.path);
-  const bool canHide = !book.random;
-  const int hideOption = canHide ? (supportsChapterSelection ? 2 : 1) : -1;
-  const char* options[3] = {I18N.get(book.pinned ? StrId::STR_UNPIN_BOOK : StrId::STR_PIN_BOOK)};
-  int optionCount = 1;
-  if (supportsChapterSelection) options[optionCount++] = tr(STR_OPEN_CHAPTER);
-  if (canHide) options[optionCount++] = tr(STR_HIDE_FROM_HOME);
-  bookOptionsPopup.show(tr(STR_BOOK_OPTIONS), title, options, optionCount, 0,
-                        [this, book, index, supportsChapterSelection, hideOption](const int option) {
-    if (supportsChapterSelection && option == 1) {
-      openChapterSelector(book);
-      return;
-    }
+  const char* title =
+      book.title.empty() ? book.path.c_str() + (slash == std::string::npos ? 0 : slash + 1) : book.title.c_str();
 
-    if (option == hideOption) {
-      if (!RECENT_BOOKS.removeFromHome(book)) {
-        const std::vector<std::string> errorOptions{tr(STR_OK_BUTTON)};
-        bookOptionsPopup.show(StrId::STR_HOME_REMOVE_FAILED, errorOptions, 0, {});
-        requestUpdate();
-        return;
-      }
+  enum class Option : uint8_t { Pin, Star, Chapters, Stats, Hide };
+  std::vector<Option> options;
+  std::vector<const char*> labels;
+  const auto offer = [&options, &labels](const Option option, const char* label) {
+    options.push_back(option);
+    labels.push_back(label);
+  };
+  offer(Option::Pin, I18N.get(book.pinned ? StrId::STR_UNPIN_BOOK : StrId::STR_PIN_BOOK));
+  offer(Option::Star,
+        I18N.get(STARRED_BOOKS.contains(book.path) ? StrId::STR_LIBRARY_UNSTAR : StrId::STR_LIBRARY_STAR));
+  if (FsHelpers::hasEpubExtension(book.path) || FsHelpers::hasXtcExtension(book.path)) {
+    offer(Option::Chapters, tr(STR_OPEN_CHAPTER));
+  }
+  offer(Option::Stats, tr(STR_READING_STATS));
+  if (!book.random) offer(Option::Hide, tr(STR_HIDE_FROM_HOME));
 
-      loadRecentBooks(coverGridUi->maxBooks());
-      hasContinueReading = !recentBooks.empty();
-      loadRandomHomeBook();
-      coverGridUi->begin(recentBooks, slotTab(), hasContinueReading);
-      selectorIndex = std::min(index, std::max(0, static_cast<int>(recentBooks.size()) - 1));
-      requestUpdate();
-      return;
-    }
+  bookOptionsPopup.show(tr(STR_BOOK_OPTIONS), title, labels.data(), static_cast<int>(labels.size()), 0,
+                        [this, book, index, options](const int choice) {
+                          if (choice < 0 || choice >= static_cast<int>(options.size())) return;
+                          switch (options[static_cast<size_t>(choice)]) {
+                            case Option::Pin:
+                              togglePin(book, index);
+                              break;
+                            case Option::Star:
+                              toggleStar(book);
+                              break;
+                            case Option::Chapters:
+                              openChapterSelector(book);
+                              break;
+                            case Option::Stats:
+                              openStats(book);
+                              break;
+                            case Option::Hide:
+                              hideBook(book, index);
+                              break;
+                          }
+                        });
+}
 
-    const bool pinning = !book.pinned;
-    if (pinning && RECENT_BOOKS.getPinnedBooks().size() >= RecentBooksStore::MAX_PINNED_BOOKS) {
-      const std::vector<std::string> errorOptions{tr(STR_OK_BUTTON)};
-      bookOptionsPopup.show(StrId::STR_PIN_LIMIT_REACHED, errorOptions, 0, {});
-      requestUpdate();
-      return;
-    }
-    if (!RECENT_BOOKS.setPinned(book, pinning)) {
-      const std::vector<std::string> errorOptions{tr(STR_OK_BUTTON)};
-      bookOptionsPopup.show(StrId::STR_PIN_SAVE_FAILED, errorOptions, 0, {});
-      requestUpdate();
-      return;
-    }
+void HomeActivity::showBookError(const StrId message) {
+  const std::vector<std::string> options{tr(STR_OK_BUTTON)};
+  bookOptionsPopup.show(message, options, 0, {});
+  requestUpdate();
+}
 
-    loadRecentBooks(coverGridUi->maxBooks());
-    hasContinueReading = !recentBooks.empty();
-    loadRandomHomeBook();
-    coverGridUi->begin(recentBooks, slotTab(), hasContinueReading);
-    const auto selected = std::find_if(recentBooks.begin(), recentBooks.end(),
-                                       [&](const RecentBook& candidate) { return candidate.path == book.path; });
-    selectorIndex = selected != recentBooks.end()
-                        ? static_cast<int>(std::distance(recentBooks.begin(), selected))
-                        : std::min(index, std::max(0, static_cast<int>(recentBooks.size()) - 1));
-    requestUpdate();
-  });
+void HomeActivity::reloadBooks() {
+  loadRecentBooks(coverGridUi->maxBooks());
+  hasContinueReading = !recentBooks.empty();
+  loadRandomHomeBook();
+  coverGridUi->begin(recentBooks, slotTab(), hasContinueReading);
+}
+
+void HomeActivity::togglePin(const RecentBook& book, const int index) {
+  const bool pinning = !book.pinned;
+  if (pinning && RECENT_BOOKS.getPinnedBooks().size() >= RecentBooksStore::MAX_PINNED_BOOKS) {
+    showBookError(StrId::STR_PIN_LIMIT_REACHED);
+    return;
+  }
+  if (!RECENT_BOOKS.setPinned(book, pinning)) {
+    showBookError(StrId::STR_PIN_SAVE_FAILED);
+    return;
+  }
+
+  reloadBooks();
+  const auto selected = std::find_if(recentBooks.begin(), recentBooks.end(),
+                                     [&](const RecentBook& candidate) { return candidate.path == book.path; });
+  selectorIndex = selected != recentBooks.end()
+                      ? static_cast<int>(std::distance(recentBooks.begin(), selected))
+                      : std::min(index, std::max(0, static_cast<int>(recentBooks.size()) - 1));
+  requestUpdate();
+}
+
+void HomeActivity::hideBook(const RecentBook& book, const int index) {
+  if (!RECENT_BOOKS.removeFromHome(book)) {
+    showBookError(StrId::STR_HOME_REMOVE_FAILED);
+    return;
+  }
+  reloadBooks();
+  selectorIndex = std::min(index, std::max(0, static_cast<int>(recentBooks.size()) - 1));
+  requestUpdate();
+}
+
+void HomeActivity::toggleStar(const RecentBook& book) {
+  const bool saved = STARRED_BOOKS.contains(book.path) ? STARRED_BOOKS.remove(book.path)
+                                                       : STARRED_BOOKS.add(book.path, book.title, book.author);
+  if (!saved) {
+    showBookError(StrId::STR_STAR_SAVE_FAILED);
+    return;
+  }
+  requestUpdate();
+}
+
+void HomeActivity::openStats(const RecentBook& book) {
+  auto stats = makeUniqueNoThrow<ReadingStatsActivity>(renderer, mappedInput, book.path);
+  if (!stats) {
+    LOG_ERR("HOME", "OOM: reading stats");
+    return;
+  }
+  startActivityForResult(std::move(stats), [this](const ActivityResult&) { requestUpdate(); });
 }
 
 void HomeActivity::openChapterSelector(const RecentBook& book) {

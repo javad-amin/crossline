@@ -64,7 +64,7 @@ constexpr size_t STAGE_STRIDE = sizeof(StagedEntry);
 // keeps this at 14 bytes per book; ties fall back to the ordinal, so the order
 // is total and a rebuild cannot shuffle equal-prefix books between runs.
 struct SortKey {
-  char key[12];
+  char key[CLIX_SORT_KEY_BYTES];
   uint16_t ordinal;
 };
 static_assert(sizeof(SortKey) == 14, "SortKey must stay small: it is the only per-book resident cost");
@@ -217,7 +217,7 @@ bool equalsLowerAscii(const std::string_view name, const std::string_view lower)
 
 bool isLibrarySkipped(const std::string_view path, bool isNormalizedPath = false) {
   // Library-only exclusions: these directories must remain accessible in file managers.
-  constexpr std::string_view ROOTS[] = {"fonts", "dictionaries", "plugins", "sleep", "sleep-overlay"};
+  constexpr std::string_view ROOTS[] = {"fonts", "dictionaries", "plugins", "sleep", "sleep-overlay", "clippings"};
   const std::string_view relativePath = isNormalizedPath ? path : normalizeLibraryRootAliases(path);
   const std::string_view name = relativePath.substr(0, relativePath.find('/'));
   for (const auto root : ROOTS) {
@@ -270,6 +270,30 @@ uint32_t fnv1a32(const char* data, const size_t len) {
 // second pass decides whether it is a rename or genuinely new.
 constexpr uint16_t FIRST_SEEN_UNRESOLVED = 0xFFFF;
 
+// Renumber firstSeen to a dense arrival rank: known books keep their order, and
+// books found by this build follow them, oldest file first. A copied book often
+// keeps an old modification time, so time alone cannot say what is new.
+bool rankArrivals(uint16_t* firstSeen, const uint32_t* modificationTimes, const uint16_t count, const uint16_t firstNew,
+                  const bool knownRanked) {
+  auto byArrival = makeUniqueNoThrow<uint16_t[]>(count);
+  if (!byArrival) {
+    LOG_ERR("LIBIDX", "OOM: %u-byte arrival array", static_cast<unsigned>(count * sizeof(uint16_t)));
+    return false;
+  }
+  for (uint16_t i = 0; i < count; i++) byArrival[i] = i;
+  std::sort(byArrival.get(), byArrival.get() + count, [=](const uint16_t a, const uint16_t b) {
+    const bool aNew = firstSeen[a] >= firstNew;
+    const bool bNew = firstSeen[b] >= firstNew;
+    if (aNew != bNew) return bNew;
+    if ((aNew || !knownRanked) && modificationTimes[a] != modificationTimes[b]) {
+      return modificationTimes[a] < modificationTimes[b];
+    }
+    return firstSeen[a] < firstSeen[b] || (firstSeen[a] == firstSeen[b] && a < b);
+  });
+  for (uint16_t rank = 0; rank < count; rank++) firstSeen[byArrival[rank]] = rank;
+  return true;
+}
+
 // State threaded through the recursive walk. Passed by reference rather than
 // captured, so the walk stays a plain function and its stack frame stays small.
 struct WalkState {
@@ -281,6 +305,7 @@ struct WalkState {
   uint16_t folderId = 0;
   uint32_t folderBytes = 0;
   uint16_t nextFirstSeen = 0;
+  bool arrivalRanked = false;
   uint16_t duplicatesDropped = 0;
   uint16_t unreadableSkipped = 0;
   uint64_t* dedupKeys = nullptr;
@@ -346,10 +371,10 @@ int findPrior(WalkState& st, const uint64_t pathHash) {
       st.failed = true;
       return false;
     }
-    reuseMetadata =
-        st.prior[priorIndex].fileSize == fileSize && modificationTime != 0 &&
-        priorRecord.modificationTime == modificationTime && st.previous->header().foldVersion == CLIX_FOLD_VERSION &&
-        st.previous->header().metadataEnabled == st.readMetadata && priorRecord.metadataStatus == expectedStatus;
+    reuseMetadata = st.prior[priorIndex].fileSize == fileSize && modificationTime != 0 &&
+                    priorRecord.modificationTime == modificationTime &&
+                    st.previous->header().metadataEnabled == st.readMetadata &&
+                    priorRecord.metadataStatus == expectedStatus;
   }
 
   if (reuseMetadata) {
@@ -417,8 +442,10 @@ int findPrior(WalkState& st, const uint64_t pathHash) {
 
   // An absent author is a fact, not a gap to fill: the row joins the Unknown
   // group rather than borrowing a name from its surroundings.
-  const std::string folded = reuseMetadata ? std::string() : fold(title);
-  const std::string key = reuseMetadata ? std::string() : authorKey(author);
+  // A stale fold only needs new keys. The stored title and author are still good.
+  const bool reuseKeys = reuseMetadata && st.previous->header().foldVersion == CLIX_FOLD_VERSION;
+  const std::string folded = reuseKeys ? std::string() : foldTitle(title);
+  const std::string key = reuseKeys ? std::string() : authorKey(author);
 
   entry.record.fileSize = fileSize;
   entry.record.modificationTime = modificationTime;
@@ -445,10 +472,12 @@ int findPrior(WalkState& st, const uint64_t pathHash) {
   const std::string& shownTitle = titleFromBook ? title : kNoTitle;
   entry.titleLen = static_cast<uint8_t>(std::min<size_t>(shownTitle.size(), STAGE_NAME_BYTES));
   if (entry.titleLen > 0) memcpy(entry.title, shownTitle.data(), entry.titleLen);
-  if (!reuseMetadata) {
+  if (!reuseKeys) {
     const size_t foldBytes = std::min(folded.size(), CLIX_FOLD_BYTES);
     entry.record.foldLen = static_cast<uint8_t>(utf8SafeTruncateBuffer(folded.data(), static_cast<int>(foldBytes)));
     entry.record.authorKeyLen = static_cast<uint8_t>(std::min(key.size(), CLIX_AUTHOR_KEY_BYTES));
+    memset(entry.record.fold, 0, sizeof(entry.record.fold));
+    memset(entry.record.authorKey, 0, sizeof(entry.record.authorKey));
     memcpy(entry.record.fold, folded.data(), entry.record.foldLen);
     memcpy(entry.record.authorKey, key.data(), entry.record.authorKeyLen);
   }
@@ -900,48 +929,18 @@ bool emitIndex(const char* folderStagePath, WalkState& st, const uint16_t* order
 
   // --- arrival order -------------------------------------------------------
   //
-  // Primary key is the file's modification time, so the "Recent" shelf reflects
-  // when a book actually landed on the card rather than when a rebuild happened
-  // to discover it. firstSeen breaks ties (and carries books whose filesystem
-  // reports no time): it comes from the PREVIOUS index, so it is no longer a
-  // dense sequence in walk order — a rebuild reuses each book's original number
-  // and only hands out new ones for books it has never seen. The arrival order
-  // has to be SORTED rather than assumed, or "Recent" silently degrades into
-  // "the order the card enumerates in" — which is exactly the bug
-  // reconciliation exists to prevent.
+  // firstSeen is already the arrival rank (see rankArrivals), and rebuilds carry
+  // it over from the previous index.
   if (rankable) {
     for (uint16_t i = 0; i < n; i++) arrivalOrder[i] = i;
-    if (n > 1) {
-      // Fallible and non-fatal: without the array the sort still runs on
-      // firstSeen alone, which is the pre-timestamp behaviour.
-      auto mtimes = makeUniqueNoThrow<uint32_t[]>(n);
-      if (mtimes) {
-        for (uint16_t i = 0; i < n; i++) {
-          serviceBuilder(serviceUnits);
-          if (!readStageAt(static_cast<uint64_t>(order[i]) * STAGE_STRIDE + offsetof(ClixRecord, modificationTime),
-                           &mtimes[i], sizeof(mtimes[i]))) {
-            mtimes.reset();
-            break;
-          }
-        }
-      } else {
-        LOG_ERR("LIBIDX", "OOM: %u-byte mtime array, arrival falls back to firstSeen",
-                static_cast<unsigned>(n * sizeof(uint32_t)));
-      }
-      if (ioFailed) {
-        // The shared read helper latched the failure; the emit fails below.
-      } else {
-        delay(1);
-        std::sort(arrivalOrder.get(), arrivalOrder.get() + n,
-                  [order, resolvedFirstSeen, mt = mtimes.get()](const uint16_t a, const uint16_t b) {
-                    if (mt && mt[a] != mt[b]) return mt[a] < mt[b];
-                    const uint16_t aSeen = resolvedFirstSeen[order[a]];
-                    const uint16_t bSeen = resolvedFirstSeen[order[b]];
-                    return aSeen < bSeen || (aSeen == bSeen && a < b);
-                  });
-        delay(1);
-      }
-    }
+    delay(1);
+    std::sort(arrivalOrder.get(), arrivalOrder.get() + n,
+              [order, resolvedFirstSeen](const uint16_t a, const uint16_t b) {
+                const uint16_t aSeen = resolvedFirstSeen[order[a]];
+                const uint16_t bSeen = resolvedFirstSeen[order[b]];
+                return aSeen < bSeen || (aSeen == bSeen && a < b);
+              });
+    delay(1);
   } else {
     // Without sorting, preserve walk order by mapping each staging ordinal back
     // to its position in the title-ordered record section.
@@ -1050,8 +1049,9 @@ bool emitIndex(const char* folderStagePath, WalkState& st, const uint16_t* order
   const uint32_t written = static_cast<uint32_t>(outBuffer.position());
   if (!outBuffer.flush()) ioFailed = true;
 
-  header.flags =
-      (stats.ranksDegraded ? CLIX_FLAG_RANKS_DEGRADED : 0) | (stats.dedupDegraded ? CLIX_FLAG_DEDUP_DEGRADED : 0);
+  header.flags = (stats.ranksDegraded ? CLIX_FLAG_RANKS_DEGRADED : 0) |
+                 (stats.dedupDegraded ? CLIX_FLAG_DEDUP_DEGRADED : 0) |
+                 (st.arrivalRanked ? CLIX_FLAG_ARRIVAL_RANKED : 0);
 
   if (!out.seekSet(0)) {
     ioFailed = true;
@@ -1163,10 +1163,12 @@ bool buildLibraryIndex(const char* rootPath, BuildStats& stats, const bool readM
   std::unique_ptr<PriorEntry[]> priorList;
   uint16_t priorCount = 0;
   uint16_t nextFirstSeen = 0;
+  bool priorRanked = false;
   LibraryIndexFile previous;
   if (Storage.exists(INDEX_PATH)) {
     if (previous.openForReconciliation(INDEX_PATH)) {
       nextFirstSeen = previous.header().nextFirstSeen;
+      priorRanked = (previous.header().flags & CLIX_FLAG_ARRIVAL_RANKED) != 0;
       priorCount = previous.bookCount();
       priorList = makeUniqueNoThrow<PriorEntry[]>(priorCount == 0 ? 1 : priorCount);
       if (!priorList) {
@@ -1246,8 +1248,8 @@ bool buildLibraryIndex(const char* rootPath, BuildStats& stats, const bool readM
   stats.unchanged = st.reused;
   stats.enriched = st.enriched;
 
-  if (previous.isOpen() && st.books == priorCount && st.reused == priorCount && stats.metadataReused == priorCount &&
-      st.unreadableSkipped == 0) {
+  if (previous.isOpen() && previous.header().foldVersion == CLIX_FOLD_VERSION && st.books == priorCount &&
+      st.reused == priorCount && stats.metadataReused == priorCount && st.unreadableSkipped == 0) {
     previous.close();
     Storage.remove(STAGE_PATH);
     Storage.remove(folderStagePath.c_str());
@@ -1281,6 +1283,11 @@ bool buildLibraryIndex(const char* rootPath, BuildStats& stats, const bool readM
     Storage.remove(folderStagePath.c_str());
     return false;
   }
+  // Fallible and non-fatal: without the times, books stay in discovery order.
+  auto modificationTimes = makeUniqueNoThrow<uint32_t[]>(st.books == 0 ? 1 : st.books);
+  if (!modificationTimes) {
+    LOG_ERR("LIBIDX", "OOM: %u-byte modification time array", static_cast<unsigned>(st.books * sizeof(uint32_t)));
+  }
   if (st.books > 0) {
     if (priorList) std::sort(priorList.get(), priorList.get() + priorCount, priorSizeLess);
     // A stage that cannot be read back fails the BUILD, it does not degrade.
@@ -1305,6 +1312,7 @@ bool buildLibraryIndex(const char* rootPath, BuildStats& stats, const bool readM
         Storage.remove(folderStagePath.c_str());
         return false;
       }
+      if (modificationTimes) modificationTimes[i] = r.modificationTime;
       if (r.firstSeen != FIRST_SEEN_UNRESOLVED) {
         resolvedFirstSeen[i] = r.firstSeen;
         continue;
@@ -1342,6 +1350,14 @@ bool buildLibraryIndex(const char* rootPath, BuildStats& stats, const bool readM
       if (priorList && !priorMatched(priorList[q])) stats.removed++;
     }
   }
+  if (modificationTimes && st.books > 0) {
+    if (rankArrivals(resolvedFirstSeen.get(), modificationTimes.get(), st.books, nextFirstSeen, priorRanked)) {
+      st.nextFirstSeen = st.books;
+      st.arrivalRanked = true;
+    }
+  }
+  if (!st.arrivalRanked) st.arrivalRanked = priorRanked;
+  modificationTimes.reset();
   LOG_DBG("LIBIDX", "phase reconcile: %ums", static_cast<unsigned>(millis() - reconcileStartMs));
 
   // --- title order -----------------------------------------------------------

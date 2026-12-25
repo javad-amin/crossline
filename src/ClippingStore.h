@@ -39,6 +39,8 @@ struct Clipping {
   bool pendingUpload = true;
   uint32_t textOffset = 0;
   uint16_t textLength = 0;
+  uint32_t noteOffset = 0;
+  uint16_t noteLength = 0;
   char chapterTitle[CLIPPING_CHAPTER_TITLE_MAX] = {};
 };
 
@@ -69,11 +71,16 @@ class ClippingStore {
   bool finishDeletions();
 
   bool hasClippings() const { return clippingSize != 0; }
+  bool hasClippingOnPage(uint16_t spineIndex, uint16_t page) const;
   size_t clippingCount() const { return clippingSize; }
   const Clipping* clippingAt(size_t index) const;
   bool readClippingPreview(size_t index, char* out, size_t outSize, size_t& outLength) const;
   bool readClippingText(size_t index, std::string& out) const;
   bool readClippingText(const Clipping& clipping, std::string& out) const;
+  bool readClippingNote(size_t index, std::string& out) const;
+  bool setClippingNote(size_t index, const std::string& note);
+  const std::string& getBookTitle() const { return bookTitle; }
+  const std::string& getBookAuthor() const { return bookAuthor; }
 
   static bool deleteForFilePath(const std::string& filePath, const std::string& bookType);
   // Move a book or folder together with its clipping stores and deletion journals.
@@ -100,7 +107,8 @@ class ClippingStore {
 
   bool reserveClippings(size_t count);
   bool readFromFile();
-  bool writeToFile(const std::string* replacementText = nullptr, size_t replacementIndex = SIZE_MAX);
+  bool writeToFile(const std::string* replacementText = nullptr, size_t replacementIndex = SIZE_MAX,
+                   const std::string* replacementNote = nullptr, size_t replacementNoteIndex = SIZE_MAX);
 };
 
 inline bool clippingStoredRangeMatchesLayout(const Clipping& clipping, const uint16_t currentPageCount,

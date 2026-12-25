@@ -11,8 +11,7 @@
 #include "LastPageSnapshot.h"
 #include "ReaderSession.h"
 #include "activities/Activity.h"
-
-struct ChapterResult;
+#include "activities/ActivityResult.h"
 
 class ReaderActivity : public Activity {
   friend class ActivityManager;  // turns pages for a Bluetooth remote (ActivityManager::remoteTurn)
@@ -23,6 +22,7 @@ class ReaderActivity : public Activity {
   bool forcedRefreshPending = false;
   std::optional<ChapterResult> initialChapter;
   std::optional<uint32_t> initialPage;
+  std::optional<ProgressChangeResult> initialProgress;
 
   std::unique_ptr<EndOfBookOptions> endOfBookOptions;
   std::atomic<bool> endOfBookOptionsReady{false};
@@ -87,7 +87,8 @@ class ReaderActivity : public Activity {
   static std::unique_ptr<ReaderActivity> create(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                                 std::string path, bool allowFastInitialRefresh,
                                                 std::optional<ChapterResult> initialChapter = std::nullopt,
-                                                std::optional<uint32_t> initialPage = std::nullopt);
+                                                std::optional<uint32_t> initialPage = std::nullopt,
+                                                std::optional<ProgressChangeResult> initialProgress = std::nullopt);
 
   void onEnter() override;
   void onExit() override;

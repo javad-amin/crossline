@@ -50,6 +50,10 @@ std::string joinLibraryPath(std::string_view folder, std::string_view name);
 // shape.
 std::string fold(std::string_view text);
 
+// fold() for a title, with a leading "The" moved to the end: "The Hobbit" sorts
+// under H and a search for "the hobbit" still finds it.
+std::string foldTitle(std::string_view title);
+
 // First letter of an already-folded sort key, or 0 when the key starts with a
 // number/non-letter. The Library renders 0 as its shared '#' group.
 uint32_t foldedGroupInitial(std::string_view folded);

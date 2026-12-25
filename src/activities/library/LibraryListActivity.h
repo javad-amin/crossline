@@ -1,6 +1,7 @@
 #pragma once
 
 #include <LibraryIndexFile.h>
+#include <LibraryLetters.h>
 
 #include <cstdint>
 #include <memory>
@@ -11,10 +12,9 @@
 #include "activities/UiTabListActivity.h"
 #include "components/OptionPopup.h"
 
-// One Library screen: every indexed book on the card shown by recency, title,
-// or author. The Recent shelf orders by file modification time (when a book
-// landed on the card) and pins the recently OPENED books from RecentBooksStore
-// on top, so active reads and fresh arrivals share one list.
+// One Library screen: opened books, new arrivals, every indexed book by title or
+// author, and starred books. With the "Hide New Files in Recent" setting off, the Recent
+// shelf lists all books by arrival below the opened ones.
 //
 // The two-slot row is the whole point rather than a styling choice: the problem
 // being solved is "I cannot find my books because I do not know the authors",
@@ -49,6 +49,7 @@ class LibraryListActivity final : public UiTabListActivity {
   int tabCount() const override;
   int activeTab() const override;
   const char* tabLabel(int index) const override;
+  freeink::ui::BitmapRef tabIcon(int index) const override;
   freeink::ui::TabIndicator tabIndicator(int index) const override;
   void onTabAction(int index) override;
   void stepTab(int direction) override;
@@ -64,9 +65,11 @@ class LibraryListActivity final : public UiTabListActivity {
 
  private:
   // The screen's own actions, after the base's ACTION_ROW / ACTION_TAB.
-  static constexpr freeink::ui::ActionId ACTION_SEARCH = ACTION_TAB_USER;
-  static constexpr freeink::ui::ActionId ACTION_REBUILD = ACTION_SEARCH + 1;
-  static constexpr freeink::ui::ActionId ACTION_BACK = ACTION_REBUILD + 1;
+  // The app has six handler slots, so the header tools share one action and
+  // tell themselves apart by value.
+  static constexpr freeink::ui::ActionId ACTION_TOOL = ACTION_TAB_USER;
+  static constexpr freeink::ui::ActionId ACTION_BACK = ACTION_TOOL + 1;
+  enum class HeaderTool : int16_t { Search, Rebuild, Letters, ClearLetters };
 
   // Walk the card and write a fresh index. Blocking, with a popup: at ~70 books
   // it is well under a second, and it only runs when the index is missing or the
@@ -76,16 +79,25 @@ class LibraryListActivity final : public UiTabListActivity {
   // Input
   void openSelectedBook();
   void openSearch();
+  // Letter keys for the sorted tabs: each choice narrows the shelf further.
+  void openLetters();
+  bool lettersAvailable() const;
+  // Narrow to `prefix`, or show the whole shelf when it is empty.
+  void setLetterPrefix(std::string prefix);
+  void applyLetterPrefix();
+  void updateHeaderTitle();
+  library::SortKeyReader sortKeyReader();
   // Shared tail of row activation and the options menu's Open entry.
   void openBookByPath(const std::string& path);
   void promptRebuildIndex();
   void resetAfterRebuild();
-  // Recent-row long-press menu: open / remove from recents / delete / rebuild.
-  void showRecentBookOptions(int entry);
+  // Long-press menu of a book row, the same on every tab.
+  void showBookOptions(int entry);
+  void setStarred(const std::string& path, const std::string& title, const std::string& author, bool starred);
+  void openStats(const std::string& path);
+  // Keeps the selection inside a list that became shorter.
+  void clampSelection();
   void promptRemoveRecentBook(const std::string& path, const std::string& title);
-  // Long-press delete owns the gesture where grouping does not apply: the
-  // Recent sort, degraded lists, and any active search result.
-  bool deleteEligible() const;
   // Resolves the row's path and title, then confirms via promptDeleteBookByPath.
   void promptDeleteBook(int entry);
   void promptDeleteBookByPath(const std::string& path, const std::string& title);
@@ -99,8 +111,7 @@ class LibraryListActivity final : public UiTabListActivity {
   void swallowHeldReleases();
   // Staged back-out shared by Button::Back and the header back arrow.
   void handleBackAction();
-  static void searchActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
-  static void rebuildActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
+  static void toolActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
   static void backActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
 
   // Data
@@ -137,6 +148,8 @@ class LibraryListActivity final : public UiTabListActivity {
   int pinnedCount() const;
   // Setting: the Recent tab lists opened books only.
   bool openedOnly() const;
+  // The Starred tab, unless a search is active.
+  bool starredOnly() const;
   const RecentBook* storeBook(int entry) const;
   // Re-match the store against the index (chunked scan). Call whenever the
   // index or the store changes.
@@ -147,8 +160,8 @@ class LibraryListActivity final : public UiTabListActivity {
   library::LibraryIndexFile index;
   int activeTabIndex = 0;
   library::SortOrder sortOrder = library::SortOrder::RecentDesc;
-  // One bit per tab; Recent starts descending (newest first).
-  uint8_t descendingTabs = 1u << 0;
+  // One bit per tab; Recent, New and Starred start descending (newest first).
+  uint8_t descendingTabs = 0b10011;
   // Set when the walk finished but the sort did not, so the screen can say the
   // order is discovery order rather than silently showing a wrong one.
   bool degraded = false;
@@ -157,7 +170,11 @@ class LibraryListActivity final : public UiTabListActivity {
   // Empty query means no filtering and this owns no allocation, so the ordinary
   // shelf pays nothing proportional to the library for the feature.
   std::string query;
-  // The active query, pre-quoted for the header: headerTitle() returns a
+  // Folded start of the titles or surnames on show, and where they sit in the
+  // ascending order.
+  std::string letterPrefix;
+  library::LetterRange letterRange;
+  // The active query or letters, pre-formatted for the header: headerTitle() returns a
   // stable c_str the render task can hold across a build.
   std::string headerSearchTitle;
   std::unique_ptr<uint16_t[]> filtered;
@@ -193,7 +210,7 @@ class LibraryListActivity final : public UiTabListActivity {
   bool lockNextConfirmRelease = false;
   bool lockNextBackRelease = false;
 
-  // Row options modal (Recent long-press menu); owned here so it outlives the
+  // Row options modal (long-press menu); owned here so it outlives the
   // touch event that opened it.
   OptionPopup optionPopup;
 };

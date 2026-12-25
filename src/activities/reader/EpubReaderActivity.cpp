@@ -29,6 +29,7 @@
 
 #include "../../util/BookmarkFile.h"
 #include "BookFontSystem.h"
+#include "BookSearchActivity.h"
 #include "BookmarkEntry.h"
 #include "BookmarkJump.h"
 #include "ChapterBuildGate.h"
@@ -37,8 +38,10 @@
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "DictionaryWordSelectActivity.h"
+#include "EpubImageViewerActivity.h"
 #include "EpubReaderBookmarksActivity.h"
 #include "EpubReaderChapterSelectionActivity.h"
+#include "EpubReaderClippingDetailActivity.h"
 #include "EpubReaderClippingListActivity.h"
 #include "EpubReaderFootnoteSelectActivity.h"
 #include "EpubReaderPercentSelectionActivity.h"
@@ -59,10 +62,11 @@
 #include "SdCardFont.h"
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
+#include "StarredBooksStore.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/settings/TextSettingsActivity.h"
+#include "activities/util/KeyboardEntryActivity.h"
 #include "clippings/ClippingText.h"
-#include "clippings/ClippingsManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "sync/SyncEngine.h"
@@ -221,6 +225,7 @@ void moveFinishedBookToReadFolder(const std::string& srcPath, const std::string&
   }
 
   RECENT_BOOKS.updatePath(srcPath, dstPath, oldCachePath, cacheMoved ? newCachePath : oldCachePath);
+  STARRED_BOOKS.updatePath(srcPath, dstPath);
   syncEngine::sleepBookMoved(srcPath, dstPath);
   if (APP_STATE.openEpubPath == srcPath) {
     APP_STATE.openEpubPath = dstPath;
@@ -357,6 +362,18 @@ bool EpubReaderActivity::loadBook() {
       LOG_ERR("ERS", "Ignoring invalid initial chapter index: %d", initialChapter->spineIndex);
     }
     initialChapter.reset();
+  }
+
+  if (initialProgress) {
+    if (initialProgress->spineIndex >= 0 && initialProgress->spineIndex < epub->getSpineItemsCount()) {
+      currentSpineIndex = initialProgress->spineIndex;
+      nextPageNumber = std::max(0, initialProgress->page);
+      cachedVisibleTextOffset.reset();
+      if (initialProgress->hasVisibleTextOffset) pendingOffsetJump = initialProgress->visibleTextOffset;
+      cachedSpineIndex = currentSpineIndex;
+      cachedChapterTotalPageCount = 0;
+    }
+    initialProgress.reset();
   }
 
   loadLinkStack();
@@ -600,18 +617,29 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
        ++pageOffset) {
     auto page = section->loadPage(pageNumber + pageOffset);
     if (!page) break;
-    if (pageOffset == 0 && initialX >= 0 && CLIPPINGS.hasClippings()) {
-      RenderLock lock;
-      const int clippingIndex = clippingAtPoint(*page, initialX, initialY);
+    if (pageOffset == 0 && initialX >= 0 &&
+        CLIPPINGS.hasClippingOnPage(spineIndex, static_cast<uint16_t>(pageNumber))) {
+      int clippingIndex = -1;
+      {
+        RenderLock lock;
+        clippingIndex = clippingAtPoint(*page, initialX, initialY);
+      }
       if (clippingIndex >= 0) {
-        const bool removed = CLIPPINGS.removeClippingAt(static_cast<size_t>(clippingIndex));
-        pagePrerender.valid = false;  // a prerendered page may hold the removed highlight
-        if (!removed) LOG_ERR("CLIP", "Failed to delete highlighted clipping %d", clippingIndex);
-        clippingMessage = removed ? StrId::STR_CLIPPING_REMOVED : StrId::STR_CLIPPING_DELETE_FAILED;
-        showClippingMessage = true;
-        clippingMessageTime = millis();
-        requestUpdate();
-        return;
+        pagePrerender.valid = false;  // the highlight may be deleted in the detail view
+        auto detail = makeUniqueNoThrow<EpubReaderClippingDetailActivity>(renderer, mappedInput,
+                                                                          static_cast<size_t>(clippingIndex));
+        if (detail) {
+          startActivityForResult(std::move(detail), [this](const ActivityResult& result) {
+            if (!result.isCancelled) {
+              if (const auto* progress = std::get_if<ProgressChangeResult>(&result.data)) {
+                applyProgressChange(*progress);
+                return;
+              }
+            }
+            requestUpdate();
+          });
+          return;
+        }
       }
     }
     pages.push_back(std::move(page));
@@ -725,13 +753,8 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
     const auto addResult = CLIPPINGS.addClipping(
         spineIndex, startPage, endPage, pageCount, clipping.startWordIndex, clipping.endWordIndex, clipping.wordCount,
         chapterTitle.c_str(), paragraphIndex, clipping.text, layoutSignature, clipping.startOffset, clipping.endOffset);
-    bool exported = false;
-    if (addResult == ClippingStore::AddResult::Added) {
-      exported = ClippingsManager::saveClipping(bookTitle, author, chapterTitle, startPage + 1, clipping.text);
-    }
     clippingMessage = addResult == ClippingStore::AddResult::LimitReached ? StrId::STR_CLIPPING_LIMIT_REACHED
-                      : exported                                          ? StrId::STR_CLIPPING_SAVED
-                      : addResult == ClippingStore::AddResult::Added      ? StrId::STR_CLIPPING_EXPORT_FAILED
+                      : addResult == ClippingStore::AddResult::Added      ? StrId::STR_CLIPPING_SAVED
                                                                           : StrId::STR_CLIPPING_FAILED;
     showClippingMessage = true;
     clippingMessageTime = millis();
@@ -776,6 +799,34 @@ void EpubReaderActivity::openFootnoteSelect(const bool reopenMenuOnCancel) {
     const auto& footnoteResult = std::get<FootnoteResult>(result.data);
     navigateToHref(footnoteResult.href, true);
     requestUpdate();
+  });
+}
+
+void EpubReaderActivity::openSearch() {
+  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_BOOK_SEARCH), lastSearch, 48);
+  if (!keyboard) {
+    LOG_ERR("FIND", "OOM: search keyboard");
+    return;
+  }
+  startActivityForResult(std::move(keyboard), [this](const ActivityResult& result) {
+    requestUpdate();
+    if (result.isCancelled) return;
+    lastSearch = std::get<KeyboardResult>(result.data).text;
+    if (lastSearch.empty()) return;
+    auto search = makeUniqueNoThrow<BookSearchActivity>(renderer, mappedInput, epub, lastSearch);
+    if (!search) {
+      LOG_ERR("FIND", "OOM: book search");
+      return;
+    }
+    startActivityForResult(std::move(search), [this](const ActivityResult& found) {
+      if (!found.isCancelled) {
+        if (const auto* place = std::get_if<ProgressChangeResult>(&found.data)) {
+          applyProgressChange(*place);
+          return;
+        }
+      }
+      requestUpdate();
+    });
   });
 }
 
@@ -1052,17 +1103,52 @@ void EpubReaderActivity::loop() {
     }
   }
 
-  // Link taps take priority over the reader-menu and page-turn zones.
-  if (!atEndOfBook && !currentPageLinks.empty() && SETTINGS.touchReaderControls && mappedInput.hasTouch()) {
+  // Link taps take priority over image taps and the reader-menu/page-turn zones.
+  if (!atEndOfBook && SETTINGS.touchReaderControls && mappedInput.hasTouch()) {
     int touchX = 0;
     int touchY = 0;
     if (mappedInput.wasScreenTapped(touchX, touchY)) {
-      const auto* link = EpubReaderUtils::linkAtPoint(currentPageLinks, touchX, touchY, currentPageLinkMarginLeft,
-                                                      currentPageLinkMarginTop);
-      if (link) {
-        navigateToHref(link->href, true);
+      if (!currentPageLinks.empty()) {
+        const auto* link = EpubReaderUtils::linkAtPoint(currentPageLinks, touchX, touchY, currentPageLinkMarginLeft,
+                                                        currentPageLinkMarginTop);
+        if (link) {
+          navigateToHref(link->href, true);
+          haptic_feedback::touchAction();
+          return;
+        }
+      }
+      if (const auto* hit = imageAtPoint(touchX, touchY)) {
+        openImageViewer(*hit);
         haptic_feedback::touchAction();
         return;
+      }
+      if (section && CLIPPINGS.hasClippingOnPage(static_cast<uint16_t>(currentSpineIndex),
+                                                 static_cast<uint16_t>(section->currentPage))) {
+        auto page = section->loadPage(section->currentPage);
+        if (page) {
+          int clippingIndex = -1;
+          {
+            RenderLock lock;
+            clippingIndex = clippingAtPoint(*page, touchX, touchY);
+          }
+          if (clippingIndex >= 0) {
+            auto detail = makeUniqueNoThrow<EpubReaderClippingDetailActivity>(renderer, mappedInput,
+                                                                              static_cast<size_t>(clippingIndex));
+            if (detail) {
+              pagePrerender.valid = false;
+              startActivityForResult(std::move(detail), [this](const ActivityResult& result) {
+                if (!result.isCancelled) {
+                  if (const auto* progress = std::get_if<ProgressChangeResult>(&result.data)) {
+                    applyProgressChange(*progress);
+                    return;
+                  }
+                }
+                requestUpdate();
+              });
+              return;
+            }
+          }
+        }
       }
     }
   }
@@ -1380,6 +1466,10 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
             section.reset();
             requestUpdate();
           });
+      break;
+    }
+    case EpubReaderMenuActivity::MenuAction::SEARCH: {
+      openSearch();
       break;
     }
     case EpubReaderMenuActivity::MenuAction::FOOTNOTES: {
@@ -1818,6 +1908,7 @@ bool EpubReaderActivity::skipLoopDelay() {
 
 void EpubReaderActivity::renderBook() {
   currentPageLinks.clear();
+  currentPageImageHits.clear();
   if (!epub) return;
   // A radio start in flight takes ~50 KB while the stack comes up: the page waits for it rather than
   // take the heap beside it (X3: abort() in a page restore at free 22,676 B). About 20 ms, once a visit.
@@ -2144,8 +2235,27 @@ void EpubReaderActivity::renderBook() {
     currentPageVisibleOffset = p->visibleTextOffset;
     currentPageFootnotes = std::move(p->footnotes);
     currentPageLinks = std::move(p->links);
+    currentPageImageHits.clear();
+    currentPageImageHits.reserve(p->elements.size());
+    for (const auto& el : p->elements) {
+      if (!el || el->getTag() != TAG_PageImage) continue;
+      const auto& img = static_cast<const PageImage&>(*el);
+      const auto& block = img.getImageBlock();
+      ImageHit hit;
+      hit.x = img.xPos;
+      hit.y = img.yPos;
+      hit.width = block.getWidth();
+      hit.height = block.getHeight();
+      hit.imagePath = block.getImagePath();
+      hit.srcPath = block.getSrcPath();
+      if (hit.width > 0 && hit.height > 0) {
+        currentPageImageHits.push_back(std::move(hit));
+      }
+    }
     currentPageLinkMarginLeft = orientedMarginLeft;
     currentPageLinkMarginTop = orientedMarginTop;
+    currentPageImageMarginLeft = orientedMarginLeft;
+    currentPageImageMarginTop = orientedMarginTop;
 
     const auto start = millis();
     renderContents(std::move(p), orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft);
@@ -2340,6 +2450,9 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
       renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Absolute).supported();
   const auto grayscale = renderer.grayscaleCapabilities(absoluteImageGrayscale ? HalDisplay::GrayscaleMode::Absolute
                                                                                : HalDisplay::GrayscaleMode::Overlay);
+  // On the one-pass panel a B/W draft makes the next gray page run the clean waveform, which inverts the screen.
+  // So the shown page stays until the images are ready.
+  const bool draftForcesClean = uc8279ImageGrayscale && grayscale.base == HalDisplay::GrayscaleBase::Combined;
   const bool tiledGrayscale = needsAnyGrayscale && grayscale.stripUploads;
   // Paper Mono only (no other panel combines): defer the B/W base activation so
   // the gray planes join it in a single waveform. Displaying the base
@@ -2361,7 +2474,7 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
     if (absoluteImageGrayscale || BoardConfig::isEegoA4()) renderStatusBar();
   };
 
-  if (pageHasImagesNeedingDecode) {
+  if (pageHasImagesNeedingDecode && !draftForcesClean) {
     page->renderWithImagePlaceholders(renderer, fontId, orientedMarginLeft, orientedMarginTop);
     renderStatusBar();
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
@@ -3909,4 +4022,43 @@ CrossPointPosition EpubReaderActivity::getCurrentPosition() const {
     localPos.hasParagraphIndex = true;
   }
   return localPos;
+}
+
+const EpubReaderActivity::ImageHit* EpubReaderActivity::imageAtPoint(const int x, const int y) const {
+  if (currentPageImageHits.empty()) return nullptr;
+  // Prefer the smallest/topmost hit if overlapping (unlikely) by checking in reverse draw order.
+  for (auto it = currentPageImageHits.rbegin(); it != currentPageImageHits.rend(); ++it) {
+    const int sx = currentPageImageMarginLeft + it->x;
+    const int sy = currentPageImageMarginTop + it->y;
+    if (x >= sx && x < sx + it->width && y >= sy && y < sy + it->height) {
+      return &(*it);
+    }
+  }
+  return nullptr;
+}
+
+void EpubReaderActivity::openImageViewer(const ImageHit& hit) {
+  if (!epub) return;
+
+  std::string path = hit.imagePath;
+  if (!path.empty() && !hit.srcPath.empty() && !Storage.exists(path.c_str())) {
+    // Ensure the source image is extracted from the EPUB into its cache path (no extra permanent copy).
+    if (!epub->extractItemToFile(hit.srcPath, path)) {
+      LOG_ERR("ERS", "Failed to extract image for viewer: %s", hit.srcPath.c_str());
+    }
+  }
+  if (path.empty() || !Storage.exists(path.c_str())) {
+    LOG_ERR("ERS", "No viewable image file for tapped image");
+    requestUpdate();
+    return;
+  }
+
+  startActivityForResult(std::make_unique<EpubImageViewerActivity>(renderer, mappedInput, path),
+                         [this](const ActivityResult&) {
+                           // Returning from viewer: restore reader orientation/layout as needed and repaint.
+                           if (appliedOrientation != SETTINGS.orientation) {
+                             applyOrientation(SETTINGS.orientation);
+                           }
+                           requestUpdate();
+                         });
 }

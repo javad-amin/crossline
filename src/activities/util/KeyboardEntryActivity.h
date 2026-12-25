@@ -4,13 +4,14 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <utility>
 
 #include "activities/Activity.h"
 #include "util/ButtonNavigator.h"
 
-enum class InputType { Text, Password, Url };
+enum class InputType { Text, Password, Url, Multiline };
 
 // Text entry on the FreeInkUI keyboard component: the SDK layout tables and
 // keyboard() do the key rendering and hit-rect registration, InteractionBuffer
@@ -55,6 +56,20 @@ class KeyboardEntryActivity : public Activity {
   bool shifted = false;
   bool symbols = false;
   bool urlPanel = false;  // URL snippet panel replaces the letter layer
+
+  // Multiline fields add a new-line key to the bottom row of the SDK layers.
+  // All four layers (shifted, symbols) are built together, so the render task
+  // never reads a table while loop() changes it.
+  struct MultilineLayer {
+    static constexpr int MAX_ROWS = 5;
+    static constexpr int MAX_BOTTOM_KEYS = 8;
+    freeink::ui::KeyboardRow rows[MAX_ROWS];
+    freeink::ui::KeyboardKey bottomKeys[MAX_BOTTOM_KEYS];
+    freeink::ui::KeyboardLayout layout;
+  };
+  static constexpr int MULTILINE_LAYER_COUNT = 4;
+  std::unique_ptr<MultilineLayer[]> multilineLayers;
+  void buildMultilineLayers();
 
   // Key hit rects registered by the keyboard component during render(); loop()
   // routes touch snapshots against them. The 5-row EN layout registers 41 keys,
@@ -115,7 +130,14 @@ class KeyboardEntryActivity : public Activity {
   // Largest line end in (start, s.length()] whose advance fits maxWidth.
   // Binary search over the monotonic prefix advance; always advances at least
   // one byte so an oversized glyph cannot stall the wrap loop.
+  // Stops at a line break; nextLineStart() steps over it.
   int lineBreakEnd(std::string& s, int start, int maxWidth) const;
+  static int nextLineStart(const std::string& s, int lineEnd);
+  static bool cursorOnLine(const std::string& s, size_t cursor, int lineStart, int lineEnd);
+  // Lines that fit between the top of the field and the keyboard.
+  int visibleLineCount(int fieldTop) const;
+  // First line to show so that the cursor line stays visible.
+  int firstVisibleLine(std::string& s, int maxWidth, int visibleLines) const;
 
   const freeink::ui::KeyboardLayout& currentLayout() const;
   const freeink::ui::KeyboardKey* selectedKey() const;
@@ -145,4 +167,6 @@ class KeyboardEntryActivity : public Activity {
 
   // App-specific key id: toggles the URL snippet panel (URL fields only).
   static constexpr int16_t URL_PANEL_KEY = -3;
+  // App-specific key id: starts a new line (multiline fields only). The SDK uses -4.
+  static constexpr int16_t NEW_LINE_KEY = -5;
 };

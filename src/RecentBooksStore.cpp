@@ -97,8 +97,7 @@ bool RecentBooksStore::setPinned(const RecentBook& book, const bool pinned) {
 }
 
 bool RecentBooksStore::isPinned(const std::string& path) const {
-  return std::any_of(pinnedBooks.begin(), pinnedBooks.end(),
-                     [&](const RecentBook& book) { return book.path == path; });
+  return std::any_of(pinnedBooks.begin(), pinnedBooks.end(), [&](const RecentBook& book) { return book.path == path; });
 }
 
 void RecentBooksStore::cacheProgress(const std::string& path, const int progressPercent) {
@@ -140,12 +139,12 @@ bool RecentBooksStore::removeFromHome(const RecentBook& book) {
 void RecentBooksStore::removeDeletedBook(const std::string& path) {
   const size_t recentCount = recentBooks.size();
   const size_t pinnedCount = pinnedBooks.size();
-  recentBooks.erase(std::remove_if(recentBooks.begin(), recentBooks.end(),
-                                   [&](const RecentBook& book) { return book.path == path; }),
-                    recentBooks.end());
-  pinnedBooks.erase(std::remove_if(pinnedBooks.begin(), pinnedBooks.end(),
-                                   [&](const RecentBook& book) { return book.path == path; }),
-                    pinnedBooks.end());
+  recentBooks.erase(
+      std::remove_if(recentBooks.begin(), recentBooks.end(), [&](const RecentBook& book) { return book.path == path; }),
+      recentBooks.end());
+  pinnedBooks.erase(
+      std::remove_if(pinnedBooks.begin(), pinnedBooks.end(), [&](const RecentBook& book) { return book.path == path; }),
+      pinnedBooks.end());
   if ((recentBooks.size() != recentCount || pinnedBooks.size() != pinnedCount) && !saveToFile()) {
     LOG_ERR("RBS", "Failed to persist deleted book removal: %s", path.c_str());
   }
@@ -175,8 +174,8 @@ void RecentBooksStore::addBook(const std::string& path, const std::string& title
     }
   }
 
-  const auto pinned = std::find_if(pinnedBooks.begin(), pinnedBooks.end(),
-                                   [&](const RecentBook& book) { return book.path == path; });
+  const auto pinned =
+      std::find_if(pinnedBooks.begin(), pinnedBooks.end(), [&](const RecentBook& book) { return book.path == path; });
   if (pinned != pinnedBooks.end()) {
     pinned->title = title;
     pinned->author = author;

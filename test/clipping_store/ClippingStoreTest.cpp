@@ -281,3 +281,23 @@ TEST(ClippingStore, MoveRefusesExistingDestinationHistoryAndDeleteCleansSidecars
   EXPECT_FALSE(Storage.exists((path + ".bak").c_str()));
   EXPECT_FALSE(Storage.exists((path + ".tmp").c_str()));
 }
+
+TEST(ClippingStore, NoteRoundTripAndUpdate) {
+  fake::reset();
+  ClippingStore store;
+  ASSERT_TRUE(store.loadForBook("/book.epub", "Book", "Author", "epub"));
+  ASSERT_EQ(add(store, "highlight"), Result::Added);
+
+  std::string note;
+  EXPECT_TRUE(store.readClippingNote(0, note));
+  EXPECT_TRUE(note.empty());
+
+  ASSERT_TRUE(store.setClippingNote(0, "My note"));
+  ASSERT_TRUE(store.readClippingNote(0, note));
+  EXPECT_EQ(note, "My note");
+
+  store.unload();
+  ASSERT_TRUE(store.loadForBook("/book.epub", "Book", "Author", "epub"));
+  ASSERT_TRUE(store.readClippingNote(0, note));
+  EXPECT_EQ(note, "My note");
+}

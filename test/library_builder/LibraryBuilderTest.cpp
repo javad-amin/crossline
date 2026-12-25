@@ -108,7 +108,7 @@ TEST_F(LibraryBuilderTest, SkipsSystemFolderContents) {
 }
 
 TEST(LibraryBookFileTest, RejectsResourceRootsButNotNestedNamesOrSubstrings) {
-  for (const auto* root : {"fonts", "dictionaries", "plugins", "sleep", "sleep-overlay"}) {
+  for (const auto* root : {"fonts", "dictionaries", "plugins", "sleep", "sleep-overlay", "clippings"}) {
     const std::string path = std::string("/") + root;
     EXPECT_FALSE(isLibraryBookFile(path + "/LICENSE.txt")) << path;
     EXPECT_FALSE(isLibraryBookFile(path + "/nested/book.epub")) << path;
@@ -506,6 +506,76 @@ TEST_F(LibraryBuilderTest, ArrivalOrderFollowsModificationTimeOverDiscoveryOrder
   EXPECT_EQ(pathAt(index, SortOrder::RecentDesc, 0), "/d.epub");
 }
 
+TEST_F(LibraryBuilderTest, LaterBooksRankAsNewestEvenWithOldFileTimes) {
+  fake::add("/x.epub", "book x", /*time=*/9);
+  initial();
+  fake::add("/newer.epub", "newer book", /*time=*/3);
+  fake::add("/older.epub", "an older book", /*time=*/2);
+  ASSERT_TRUE(buildLibraryIndex("/", stats, true));
+
+  LibraryIndexFile index;
+  ASSERT_TRUE(index.open(INDEX));
+  EXPECT_EQ(pathAt(index, SortOrder::RecentDesc, 0), "/newer.epub");
+  EXPECT_EQ(pathAt(index, SortOrder::RecentDesc, 1), "/older.epub");
+  EXPECT_EQ(pathAt(index, SortOrder::RecentDesc, 2), "/x.epub");
+}
+
+TEST_F(LibraryBuilderTest, IndexWithoutArrivalRanksIsRenumberedByFileTime) {
+  fake::add("/c.epub", "book c", /*time=*/0);
+  initial();
+  auto& bytes = fake::files[INDEX]->bytes;
+  bytes[offsetof(ClixHeader, flags)] &= static_cast<uint8_t>(~CLIX_FLAG_ARRIVAL_RANKED);
+  // The old numbering followed the directory walk: a, b, c.
+  ClixHeader header{};
+  memcpy(&header, bytes.data(), sizeof(header));
+  for (uint16_t ordinal = 0; ordinal < header.bookCount; ordinal++) {
+    memcpy(bytes.data() + recordOffset(header, ordinal) + offsetof(ClixRecord, firstSeen), &ordinal, sizeof(ordinal));
+  }
+  fake::add("/d.epub", "a new book", /*time=*/0);
+  ASSERT_TRUE(buildLibraryIndex("/", stats, true));
+
+  LibraryIndexFile index;
+  ASSERT_TRUE(index.open(INDEX));
+  EXPECT_NE(index.header().flags & CLIX_FLAG_ARRIVAL_RANKED, 0);
+  EXPECT_EQ(pathAt(index, SortOrder::RecentAsc, 0), "/c.epub");
+  EXPECT_EQ(pathAt(index, SortOrder::RecentAsc, 1), "/a.epub");
+  EXPECT_EQ(pathAt(index, SortOrder::RecentAsc, 2), "/b.epub");
+  EXPECT_EQ(pathAt(index, SortOrder::RecentAsc, 3), "/d.epub");
+}
+
+TEST_F(LibraryBuilderTest, StaleFoldRebuildsTheTitleOrderWithoutParsingBooks) {
+  fake::add("/x.epub", "book x");
+  fake::add("/y.epub", "a book y");
+  bookMetadata["/x.epub"] = {"The Aardvark", "Jane Austen", true};
+  bookMetadata["/y.epub"] = {"Zebra", "Jane Austen", true};
+  initial();
+  auto& bytes = fake::files[INDEX]->bytes;
+  bytes[offsetof(ClixHeader, foldVersion)] = 5;
+  // The older fold filed the title under T.
+  const char oldFold[] = "the aardvark";
+  ClixHeader header{};
+  memcpy(&header, bytes.data(), sizeof(header));
+  for (uint16_t ordinal = 0; ordinal < header.bookCount; ordinal++) {
+    uint8_t* fold = bytes.data() + recordOffset(header, ordinal) + offsetof(ClixRecord, fold);
+    if (memcmp(fold, "aardvark the", 12) == 0) memcpy(fold, oldFold, 12);
+  }
+  fake::parses = 0;
+
+  ASSERT_TRUE(buildLibraryIndex("/", stats, true));
+
+  EXPECT_EQ(fake::parses, 0u);
+  EXPECT_TRUE(stats.indexReplaced);
+  LibraryIndexFile index;
+  ASSERT_TRUE(index.open(INDEX));
+  EXPECT_EQ(pathAt(index, SortOrder::TitleAsc, 0), "/x.epub");
+  ClixRecord record{};
+  std::string author;
+  ASSERT_TRUE(index.readRecord(0, record));
+  EXPECT_TRUE(index.readAuthor(record, author));
+  EXPECT_EQ(author, "Jane Austen");
+  EXPECT_EQ(pathAt(index, SortOrder::TitleAsc, index.bookCount() - 1), "/y.epub");
+}
+
 TEST_F(LibraryBuilderTest, AddedRemovedMovedAndRenamedBooksKeepArrivalOrder) {
   initial();
   fake::add("/c.epub");
@@ -667,10 +737,28 @@ TEST_F(LibraryBuilderTest, LibrariesPastOldGateAndAtFormatCeilingKeepAllOrders) 
   }
 }
 
+TEST_F(LibraryBuilderTest, ArrivalAllocationFailureKeepsACompleteSortedIndex) {
+  for (const unsigned allocation : {5u, 6u}) {
+    SCOPED_TRACE(allocation);
+    fake::reset();
+    for (const auto* path : {"/a.txt", "/b.txt", "/c.txt"}) fake::add(path);
+    fake::failAlloc = allocation;
+
+    ASSERT_TRUE(buildLibraryIndex("/", stats, false));
+    EXPECT_TRUE(fake::failureTriggered);
+    EXPECT_FALSE(stats.ranksDegraded);
+
+    LibraryIndexFile index;
+    ASSERT_TRUE(index.open(INDEX));
+    EXPECT_EQ(index.bookCount(), 3);
+    EXPECT_EQ(index.header().flags & CLIX_FLAG_ARRIVAL_RANKED, 0);
+  }
+}
+
 TEST_F(LibraryBuilderTest, SortAllocationFailureProducesValidDegradedIndex) {
   fake::reset();
   for (unsigned i = 0; i < 513; i++) fake::add("/book" + numbered("", i) + ".txt");
-  fake::failAlloc = 6;
+  fake::failAlloc = 8;
 
   ASSERT_TRUE(buildLibraryIndex("/", stats, false));
   EXPECT_TRUE(fake::failureTriggered);

@@ -4,9 +4,9 @@
 
 #include "./FileBrowserActivity.h"
 #include "RecentBooksStore.h"
-#include "components/OptionPopup.h"
 #include "activities/Activity.h"
 #include "components/CoverGridHomeUi.h"
+#include "components/OptionPopup.h"
 #include "util/ButtonNavigator.h"
 
 struct Rect;
@@ -70,9 +70,9 @@ class HomeActivity final : public Activity {
     // File Transfer also opens the OPDS browser, so it returns there without its slot.
     if (item == HomeMenuItem::FILE_TRANSFER || item == HomeMenuItem::OPDS_BROWSER) return i;
     ++i;
-    if (item == HomeMenuItem::GAMES_MENU) return i;
-    ++i;
     if (item == HomeMenuItem::SETTINGS_MENU) return i;
+    ++i;
+    if (item == HomeMenuItem::GAMES_MENU) return i;
     return 0;
   }
 
@@ -83,8 +83,8 @@ class HomeActivity final : public Activity {
     if (idx == i++) return HomeMenuItem::LIBRARY;
     if (slot != HomeMenuItem::NONE && idx == i++) return slot;
     if (idx == i++) return HomeMenuItem::FILE_TRANSFER;
-    if (idx == i++) return HomeMenuItem::GAMES_MENU;
-    if (idx == i) return HomeMenuItem::SETTINGS_MENU;
+    if (idx == i++) return HomeMenuItem::SETTINGS_MENU;
+    if (idx == i) return HomeMenuItem::GAMES_MENU;
     return HomeMenuItem::NONE;
   }
   void onRecentBookSelected(const std::string& path);
@@ -107,7 +107,13 @@ class HomeActivity final : public Activity {
   void fillCoverGridFromLibrary();
   void resolveGridCoverPaths();
   void loadGridCover(RecentBook& book, int height, bool& showingLoading, Rect& popupRect);
-  void promptPinBook(int index);
+  void showBookOptions(int index);
+  void togglePin(const RecentBook& book, int index);
+  void hideBook(const RecentBook& book, int index);
+  void toggleStar(const RecentBook& book);
+  void openStats(const RecentBook& book);
+  void reloadBooks();
+  void showBookError(StrId message);
   void openChapterSelector(const RecentBook& book);
 
  public:

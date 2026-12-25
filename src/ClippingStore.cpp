@@ -18,7 +18,9 @@
 namespace {
 constexpr uint8_t LEGACY_VERSION = 1;
 constexpr uint8_t LAYOUT_VERSION = 3;
-constexpr uint8_t VERSION = 4;
+constexpr uint8_t SYNC_VERSION = 4;
+constexpr uint8_t NOTE_VERSION = 5;
+constexpr uint8_t VERSION = NOTE_VERSION;
 constexpr char CLIPPINGS_DIR[] = "/.crosspoint/clippings";
 constexpr size_t TEXT_COPY_BUFFER_SIZE = 128;
 constexpr size_t HEADER_STRING_MAX = CLIPPING_TEXT_MAX;
@@ -229,26 +231,41 @@ ClippingStore::AddResult ClippingStore::addClipping(const uint16_t spineIndex, c
 
 bool ClippingStore::removeClippingAt(const size_t index) {
   if (!loaded || index >= clippingSize) return false;
+  size_t journalOriginalSize = 0;
+  bool queuedDeletion = false;
   if (clippingRef(index).id[0]) {
     HalFile journal = Storage.open((storeFilePath + ".deleted").c_str(), O_WRONLY | O_CREAT | O_APPEND);
     if (!journal || !truncateDeletionTail(journal)) {
       LOG_ERR("CLIP", "Failed to open clipping deletion journal");
       return false;
     }
-    const size_t originalSize = journal.size();
+    journalOriginalSize = journal.size();
     if (journal.write(reinterpret_cast<const uint8_t*>(clippingRef(index).id), sizeof(clippingRef(index).id)) !=
         sizeof(clippingRef(index).id)) {
-      if (!journal.truncate(originalSize)) LOG_ERR("CLIP", "Failed to roll back clipping deletion journal");
+      if (!journal.truncate(journalOriginalSize)) LOG_ERR("CLIP", "Failed to roll back clipping deletion journal");
       LOG_ERR("CLIP", "Failed to queue clipping deletion");
       return false;
     }
     journal.flush();
+    queuedDeletion = true;
   }
   Clipping clipping = std::move(clippingRef(index));
   for (size_t i = index; i + 1 < clippingSize; ++i) clippingRef(i) = clippingRef(i + 1);
   --clippingSize;
   dirty = true;
   if (!saveToFile()) {
+    // Roll back in-memory state, and best-effort roll back the deletion journal
+    // entry appended above; otherwise a failed local delete could later remove
+    // the server copy while the local clipping still exists.
+    if (queuedDeletion) {
+      HalFile journal = Storage.open((storeFilePath + ".deleted").c_str(), O_WRONLY);
+      if (journal) {
+        if (!journal.truncate(journalOriginalSize)) LOG_ERR("CLIP", "Failed to roll back clipping deletion journal");
+        journal.close();
+      } else {
+        LOG_ERR("CLIP", "Failed to open clipping deletion journal for rollback");
+      }
+    }
     for (size_t i = clippingSize; i > index; --i) clippingRef(i) = clippingRef(i - 1);
     clippingRef(index) = clipping;
     ++clippingSize;
@@ -256,6 +273,14 @@ bool ClippingStore::removeClippingAt(const size_t index) {
     return false;
   }
   return true;
+}
+
+bool ClippingStore::hasClippingOnPage(const uint16_t spineIndex, const uint16_t page) const {
+  for (size_t i = 0; i < clippingSize; ++i) {
+    const Clipping* c = clippingAt(i);
+    if (c && c->spineIndex == spineIndex && c->startPage <= page && page <= c->endPage) return true;
+  }
+  return false;
 }
 
 const Clipping* ClippingStore::clippingAt(const size_t index) const {
@@ -311,6 +336,39 @@ bool ClippingStore::readClippingText(const Clipping& clipping, std::string& out)
     LOG_ERR("CLIP", "Failed to read clipping text at %u: %s", clipping.textOffset, storeFilePath.c_str());
   }
   return ok;
+}
+
+bool ClippingStore::readClippingNote(size_t index, std::string& out) const {
+  out.clear();
+  const Clipping* clipping = clippingAt(index);
+  if (!clipping) return false;
+  if (clipping->noteLength == 0) return true;
+  if (storeFilePath.empty()) return false;
+
+  HalFile f;
+  if (!Storage.openFileForRead("CLIP", storeFilePath, f)) return false;
+  if (!f.seek(clipping->noteOffset)) {
+    LOG_ERR("CLIP", "Failed to seek clipping note at %u: %s", clipping->noteOffset, storeFilePath.c_str());
+    return false;
+  }
+  out.resize(clipping->noteLength);
+  const bool ok = f.read(&out[0], clipping->noteLength) == static_cast<int>(clipping->noteLength);
+  if (!ok) {
+    out.clear();
+    LOG_ERR("CLIP", "Failed to read clipping note at %u: %s", clipping->noteOffset, storeFilePath.c_str());
+  }
+  return ok;
+}
+
+bool ClippingStore::setClippingNote(size_t index, const std::string& note) {
+  if (!loaded || index >= clippingSize) return false;
+  if (note.size() > CLIPPING_TEXT_MAX) return false;
+  if (!writeToFile(nullptr, SIZE_MAX, &note, index)) {
+    LOG_ERR("CLIP", "Failed to save clipping note %u", static_cast<unsigned>(index));
+    return false;
+  }
+  dirty = false;
+  return true;
 }
 
 bool ClippingStore::saveToFile() {
@@ -406,7 +464,14 @@ bool ClippingStore::applyRemote(const Clipping& clipping, const std::string& tex
     for (size_t i = index; i + 1 < clippingSize; ++i) clippingRef(i) = clippingRef(i + 1);
     --clippingSize;
   } else {
+    // A sync source is not note-aware (noteLength/noteOffset are not carried in
+    // sync); preserve the local note across the overwrite so writeToFile can
+    // copy note bytes back from the existing store.
+    const uint16_t savedNoteLength = clippingRef(index).noteLength;
+    const uint32_t savedNoteOffset = clippingRef(index).noteOffset;
     clippingRef(index) = clipping;
+    clippingRef(index).noteLength = savedNoteLength;
+    clippingRef(index).noteOffset = savedNoteOffset;
   }
   if (writeToFile(deleted ? nullptr : &text, index)) return true;
   if (deleted) {
@@ -474,7 +539,7 @@ bool ClippingStore::readFromFile() {
       LOG_ERR("CLIP", "Clipping file truncated at layout signature, record %u: %s", i, path.c_str());
       return false;
     }
-    if (version >= VERSION &&
+    if (version >= SYNC_VERSION &&
         (!serialization::tryReadPod(f, clipping.startOffset) || !serialization::tryReadPod(f, clipping.endOffset) ||
          !serialization::tryReadPod(f, clipping.syncRevision) ||
          !serialization::tryReadPod(f, clipping.pendingUpload) ||
@@ -515,6 +580,21 @@ bool ClippingStore::readFromFile() {
         LOG_ERR("CLIP", "Clipping file truncated at text, record %u: %s", i, path.c_str());
         return false;
       }
+      if (version >= NOTE_VERSION) {
+        if (!serialization::tryReadPod(f, clipping.noteLength)) {
+          LOG_ERR("CLIP", "Clipping file truncated at note length, record %u: %s", i, path.c_str());
+          return false;
+        }
+        if (clipping.noteLength > CLIPPING_TEXT_MAX) {
+          LOG_ERR("CLIP", "Clipping note length %u exceeds max, record %u: %s", clipping.noteLength, i, path.c_str());
+          return false;
+        }
+        clipping.noteOffset = static_cast<uint32_t>(f.position());
+        if (clipping.noteLength > f.available() || (clipping.noteLength > 0 && !f.seekCur(clipping.noteLength))) {
+          LOG_ERR("CLIP", "Clipping file truncated at note, record %u: %s", i, path.c_str());
+          return false;
+        }
+      }
     }
     clippingRef(clippingSize++) = clipping;
   }
@@ -522,16 +602,19 @@ bool ClippingStore::readFromFile() {
   return true;
 }
 
-bool ClippingStore::writeToFile(const std::string* replacementText, const size_t replacementIndex) {
+bool ClippingStore::writeToFile(const std::string* replacementText, const size_t replacementIndex,
+                                const std::string* replacementNote, const size_t replacementNoteIndex) {
   if (!loaded || storeFilePath.empty() || bookTitle.size() > HEADER_STRING_MAX ||
       bookAuthor.size() > HEADER_STRING_MAX || bookFilePath.size() > HEADER_STRING_MAX ||
-      clippingSize > CLIPPING_MAX_PER_BOOK || (replacementText && replacementText->size() > CLIPPING_TEXT_MAX)) {
+      clippingSize > CLIPPING_MAX_PER_BOOK || (replacementText && replacementText->size() > CLIPPING_TEXT_MAX) ||
+      (replacementNote && replacementNote->size() > CLIPPING_TEXT_MAX)) {
     LOG_ERR("CLIP", "Refusing to write invalid or incompletely loaded clipping store");
     return false;
   }
   const uint16_t count = static_cast<uint16_t>(clippingSize);
   auto newTextOffsets = makeUniqueNoThrow<uint32_t[]>(count);
-  if (count && !newTextOffsets) {
+  auto newNoteOffsets = makeUniqueNoThrow<uint32_t[]>(count);
+  if (count && (!newTextOffsets || !newNoteOffsets)) {
     LOG_ERR("CLIP", "OOM: clipping text offsets");
     return false;
   }
@@ -624,6 +707,34 @@ bool ClippingStore::writeToFile(const std::string* replacementText, const size_t
       return false;
     }
     newTextOffsets[i] = newTextOffset;
+
+    const bool useNoteReplacement = replacementNote && i == replacementNoteIndex;
+    const uint16_t noteLen = useNoteReplacement
+                                 ? static_cast<uint16_t>(std::min(replacementNote->size(), CLIPPING_TEXT_MAX))
+                                 : clipping.noteLength;
+    if (!serialization::tryWritePod(f, noteLen)) {
+      LOG_ERR("CLIP", "Failed to write clipping note length %u: %s", i, tmpPath.c_str());
+      f.close();
+      if (source) source.close();
+      Storage.remove(tmpPath.c_str());
+      return false;
+    }
+
+    const uint32_t newNoteOffset = static_cast<uint32_t>(f.position());
+    bool wroteNote = true;
+    if (noteLen > 0 && useNoteReplacement) {
+      wroteNote = f.write(reinterpret_cast<const uint8_t*>(replacementNote->data()), noteLen) == noteLen;
+    } else if (noteLen > 0) {
+      wroteNote = source && source.seek(clipping.noteOffset) && copyBytes(source, f, noteLen);
+    }
+    if (!wroteNote) {
+      LOG_ERR("CLIP", "Failed to write clipping note %u: %s", i, tmpPath.c_str());
+      f.close();
+      if (source) source.close();
+      Storage.remove(tmpPath.c_str());
+      return false;
+    }
+    newNoteOffsets[i] = newNoteOffset;
   }
 
   f.flush();
@@ -646,6 +757,13 @@ bool ClippingStore::writeToFile(const std::string* replacementText, const size_t
   }
   for (uint16_t i = 0; i < count; ++i) {
     clippingRef(i).textOffset = newTextOffsets[i];
+    clippingRef(i).noteOffset = newNoteOffsets[i];
+    if (replacementText && i == replacementIndex) {
+      clippingRef(i).textLength = static_cast<uint16_t>(std::min(replacementText->size(), CLIPPING_TEXT_MAX));
+    }
+    if (replacementNote && i == replacementNoteIndex) {
+      clippingRef(i).noteLength = static_cast<uint16_t>(std::min(replacementNote->size(), CLIPPING_TEXT_MAX));
+    }
   }
   return true;
 }

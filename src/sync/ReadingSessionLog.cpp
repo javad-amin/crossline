@@ -16,8 +16,10 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <utility>
 
 #include "SyncRequest.h"
+#include "util/LineReader.h"
 
 namespace {
 constexpr char LOG_PATH[] = "/.crosspoint/reading_sessions.jsonl";
@@ -29,6 +31,7 @@ constexpr size_t BATCH_SIZE = 20;  // server limit per request
 constexpr size_t MAX_BATCHES = 10;
 constexpr size_t MAX_LINE = 512;
 constexpr int MAX_TITLE_BYTES = 80;
+constexpr size_t STATS_BUFFER_SIZE = 4096;
 
 // Server limits; a session outside them would make the server reject its whole batch.
 constexpr int64_t MIN_START = 946684800;  // 2000-01-01
@@ -279,4 +282,39 @@ bool readingSessionLog::upload(SyncRequest& sync) {
   }
   file.close();
   return ok;
+}
+
+bool readingSessionLog::loadStats(ReadingStats& out, const std::string& bookPath) {
+  const int64_t now = clockNow();
+  if (now <= 0) return false;
+  ReadingStats stats(now, utcOffsetMinutes(static_cast<time_t>(now)));
+  if (Storage.exists(LOG_PATH)) {
+    HalFile file = Storage.open(LOG_PATH);
+    const auto buffer = makeUniqueNoThrow<char[]>(STATS_BUFFER_SIZE);
+    if (!file || !buffer) return false;
+
+    JsonDocument entry;
+    ReadingSessionEntry session;
+    const auto addLine = [&](const char* line, const size_t length, const uint32_t) {
+      if (deserializeJson(entry, line, length)) return;
+      session.start = entry["start"] | static_cast<int64_t>(0);
+      session.seconds = entry["secs"] | static_cast<uint32_t>(0);
+      if (session.start < MIN_START || session.seconds < MIN_SECONDS || session.seconds > MAX_SECONDS ||
+          session.start > now + MAX_FUTURE_SECONDS) {
+        return;
+      }
+      session.utcOffsetMinutes = std::clamp(entry["tz"] | 0, -720, 840);
+      session.startProgressBp = entry["from"] | static_cast<uint16_t>(0);
+      session.endProgressBp = entry["to"] | static_cast<uint16_t>(0);
+      session.title = entry["title"] | "";
+      // A very long path is not in the log; the document id still tells books apart.
+      session.path = entry["path"] | (entry["doc"] | "");
+      if (bookPath.empty() || session.path == bookPath) stats.add(session);
+    };
+
+    if (!forEachLine(file, buffer.get(), STATS_BUFFER_SIZE, addLine)) return false;
+  }
+  stats.finish();
+  out = std::move(stats);
+  return true;
 }

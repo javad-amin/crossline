@@ -50,7 +50,7 @@ void persist(const GfxRenderer& renderer) {
   }
 }
 
-bool load(GfxRenderer& renderer) {
+bool load(const GfxRenderer& renderer) {
   uint8_t* frame = renderer.getFrameBuffer();
   const size_t total = renderer.getBufferSize();
   if (!frame || !Storage.exists(LAST_PAGE_FILE)) return false;

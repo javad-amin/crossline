@@ -51,12 +51,12 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                          "refreshFrequency", StrId::STR_CAT_DISPLAY));
   emit(SettingInfo::Enum(StrId::STR_UI_THEME, &CrossPointSettings::uiTheme, homeThemeValues(), "uiTheme",
                          StrId::STR_CAT_DISPLAY));
-  emit(SettingInfo::Enum(StrId::STR_HOME_BOOK_COUNT, &CrossPointSettings::homeTitleListBooks,
-                         {StrId::STR_HOME_BOOKS_1, StrId::STR_HOME_BOOKS_2, StrId::STR_HOME_BOOKS_3,
-                          StrId::STR_HOME_BOOKS_4, StrId::STR_HOME_BOOKS_5, StrId::STR_HOME_BOOKS_6,
-                          StrId::STR_HOME_BOOKS_7, StrId::STR_HOME_BOOKS_8, StrId::STR_HOME_BOOKS_9,
-                          StrId::STR_HOME_BOOKS_10},
-                         "homeTitleListBooks", StrId::STR_CAT_DISPLAY));
+  emit(SettingInfo::Enum(
+      StrId::STR_HOME_BOOK_COUNT, &CrossPointSettings::homeTitleListBooks,
+      {StrId::STR_HOME_BOOKS_1, StrId::STR_HOME_BOOKS_2, StrId::STR_HOME_BOOKS_3, StrId::STR_HOME_BOOKS_4,
+       StrId::STR_HOME_BOOKS_5, StrId::STR_HOME_BOOKS_6, StrId::STR_HOME_BOOKS_7, StrId::STR_HOME_BOOKS_8,
+       StrId::STR_HOME_BOOKS_9, StrId::STR_HOME_BOOKS_10},
+      "homeTitleListBooks", StrId::STR_CAT_DISPLAY));
   emit(SettingInfo::Toggle(StrId::STR_RANDOM_HOME_BOOK, &CrossPointSettings::homeRandomBook, "homeRandomBook",
                            StrId::STR_CAT_DISPLAY));
   emit(SettingInfo::Enum(StrId::STR_HOME_BACKGROUND, &CrossPointSettings::homeBackground,
@@ -228,7 +228,7 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
   emit(SettingInfo::Toggle(StrId::STR_LIBRARY_USE_METADATA, &CrossPointSettings::libraryUseMetadata,
                            "libraryUseMetadata", StrId::STR_CAT_SYSTEM));
   emit(SettingInfo::Toggle(StrId::STR_LIBRARY_RECENT_OPENED_ONLY, &CrossPointSettings::libraryRecentOpenedOnly,
-                           "libraryRecentOpenedOnly", StrId::STR_CAT_SYSTEM));
+                           "libraryRecentOnlyOpened", StrId::STR_CAT_SYSTEM));
   emit(SettingInfo::Toggle(StrId::STR_REMOVE_READ_FROM_RECENTS, &CrossPointSettings::removeReadBooksFromRecents,
                            "removeReadBooksFromRecents", StrId::STR_CAT_SYSTEM));
   emit(SettingInfo::Toggle(StrId::STR_MOVE_FINISHED_TO_READ, &CrossPointSettings::moveFinishedToReadFolder,
